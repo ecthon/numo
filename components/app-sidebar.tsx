@@ -26,7 +26,7 @@ import {
 
 const navegacao = [
   { titulo: "Comandas", icone: ReceiptTextIcon, href: "/" },
-  { titulo: "Caixa", icone: Cash01Icon, href: null },
+  { titulo: "Caixa", icone: Cash01Icon, href: "/caixa" },
   { titulo: "Fiado", icone: Coins01Icon, href: null },
   { titulo: "Produtos", icone: PackageIcon, href: "/produtos" },
 ] as const
