@@ -186,6 +186,7 @@ export function ComandaDetalhe({ id }: { id: string }) {
           </p>
         </div>
         <Button
+          nativeButton={false}
           render={<Link href="/" />}
           className="h-11 px-5 text-[15px] [&_svg]:size-5"
         >
@@ -205,6 +206,7 @@ export function ComandaDetalhe({ id }: { id: string }) {
         <Button
           variant="ghost"
           size="icon"
+          nativeButton={false}
           render={<Link href="/" aria-label="Voltar às comandas" />}
           className="size-11 shrink-0 [&_svg]:size-5"
         >
@@ -246,6 +248,7 @@ export function ComandaDetalhe({ id }: { id: string }) {
                 </p>
               </div>
               <Button
+                nativeButton={false}
                 render={<Link href="/produtos" />}
                 className="h-11 px-5 text-[15px]"
               >
