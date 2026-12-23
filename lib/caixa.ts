@@ -1,6 +1,7 @@
 import { totalComanda, type Comanda } from "./comandas"
 import type { FormaPagamento, PagamentoAplicado } from "./pagamentos"
 import type { PagamentoFiado } from "./fiado"
+import { fundoDoDia, type FundoCaixa } from "./fundos-caixa"
 import type { LancamentoSaidaCaixa } from "./lancamentos-caixa"
 
 export interface TotalFormaPagamento {
@@ -58,12 +59,21 @@ export interface ResumoCaixa {
   /** Parte das saídas que saiu em espécie (mexe na gaveta). */
   saidasDinheiroCentavos: number
   quantidadeSaidas: number
-  /** Recebido menos saídas do dia. */
+  /** Recebido menos saídas do dia. O fundo não entra aqui. */
   saldoDiaCentavos: number
   /**
-   * Dinheiro aplicado recebido no dia menos saídas em dinheiro.
-   * Ainda não há fundo de troco inicial no modelo, então é o esperado
-   * do movimento do dia — pode ficar negativo se retirar antes de vender.
+   * Fundo de troco lançado para o dia, em centavos; null = ninguém
+   * lançou (diferente de lançar zero, "abri sem fundo"). O fundo não
+   * é receita: não mexe em recebido, quebra por forma, ticket médio
+   * nem saldo do dia.
+   */
+  fundoCentavos: number | null
+  /** Dinheiro aplicado recebido no dia (parte da gaveta). */
+  dinheiroRecebidoCentavos: number
+  /**
+   * Fundo inicial do dia + dinheiro aplicado recebido − saídas em
+   * dinheiro. Sem fundo lançado, é só o movimento do dia (e a tela
+   * avisa) — pode ficar negativo se retirar antes de vender.
    */
   dinheiroGavetaCentavos: number
   quantidadePagas: number
@@ -147,7 +157,8 @@ export function resumirCaixa(
   comandas: Comanda[],
   dia: Date,
   pagamentosFiado: PagamentoFiado[] = [],
-  lancamentosCaixa: LancamentoSaidaCaixa[] = []
+  lancamentosCaixa: LancamentoSaidaCaixa[] = [],
+  fundosCaixa: FundoCaixa[] = []
 ): ResumoCaixa {
   const movimentos = movimentosDoDia(
     comandas,
@@ -223,6 +234,7 @@ export function resumirCaixa(
   }
 
   const abertas = comandas.filter((comanda) => comanda.status === "aberta")
+  const fundo = fundoDoDia(fundosCaixa, chaveDiaLocal(dia))
 
   return {
     movimentos,
@@ -236,8 +248,12 @@ export function resumirCaixa(
     saidasDinheiroCentavos,
     quantidadeSaidas,
     saldoDiaCentavos: recebidoCentavos - saidasCentavos,
+    fundoCentavos: fundo ? fundo.valorCentavos : null,
+    dinheiroRecebidoCentavos: porForma.dinheiro.totalCentavos,
     dinheiroGavetaCentavos:
-      porForma.dinheiro.totalCentavos - saidasDinheiroCentavos,
+      (fundo ? fundo.valorCentavos : 0) +
+      porForma.dinheiro.totalCentavos -
+      saidasDinheiroCentavos,
     quantidadePagas,
     quantidadePagamentosFiado,
     quantidadeFiado,

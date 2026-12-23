@@ -7,7 +7,11 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
+import { DatabaseSync } from "node:sqlite"
+
+import { chaveDiaLocal, resumirCaixa } from "../lib/caixa"
 import { criarComanda, fecharComanda } from "../lib/comandas"
+import { lancarFundo } from "../lib/fundos-caixa"
 import {
   ehEstadoSomenteSeed,
   ESTADO_VAZIO,
@@ -96,6 +100,14 @@ function estadoDeExemplo(): EstadoNumo {
         new Date("2026-12-22T17:00:00.000Z"),
         "f1"
       ),
+    ],
+    fundosCaixa: [
+      {
+        dia: "2026-12-22",
+        valorCentavos: 10000,
+        lancadoEm: "2026-12-22T11:00:00.000Z",
+        corrigidoEm: null,
+      },
     ],
     lancamentosCaixa: [
       criarLancamentoSaida(
@@ -286,6 +298,217 @@ try {
       BancoJaInicializadoError
     )
     assert.deepEqual(obterEstado().estado, editado)
+  })
+
+  teste("fundo de troco: grava, relê, corrige e é um por dia", () => {
+    fecharBanco()
+    process.env.NUMO_DB_PATH = join(pasta, "fundo.db")
+    inicializarBanco({ ...ESTADO_VAZIO, produtos: PRODUTOS_INICIAIS }, "seed")
+    const comFundo: EstadoNumo = {
+      ...ESTADO_VAZIO,
+      produtos: PRODUTOS_INICIAIS,
+      fundosCaixa: lancarFundo(
+        [],
+        "2026-12-23",
+        7500,
+        new Date("2026-12-23T11:00:00.000Z")
+      ),
+    }
+    salvarEstado(comFundo, 1)
+    fecharBanco()
+    assert.deepEqual(obterEstado().estado.fundosCaixa, comFundo.fundosCaixa)
+
+    // Corrigir o mesmo dia substitui o valor, preserva o lançamento
+    // e marca a correção — continua um fundo só naquele dia.
+    const corrigido: EstadoNumo = {
+      ...comFundo,
+      fundosCaixa: lancarFundo(
+        comFundo.fundosCaixa,
+        "2026-12-23",
+        8000,
+        new Date("2026-12-23T12:00:00.000Z")
+      ),
+    }
+    salvarEstado(corrigido, 2)
+    const fundos = obterEstado().estado.fundosCaixa
+    assert.equal(fundos.length, 1)
+    assert.equal(fundos[0].valorCentavos, 8000)
+    assert.equal(fundos[0].lancadoEm, "2026-12-23T11:00:00.000Z")
+    assert.equal(fundos[0].corrigidoEm, "2026-12-23T12:00:00.000Z")
+
+    // Servidor recusa fundo duplicado no dia, negativo ou dia inválido.
+    const revisao = obterEstado().meta.revisao
+    for (const fundosInvalidos of [
+      [...fundos, { ...fundos[0] }],
+      [{ ...fundos[0], valorCentavos: -100 }],
+      [{ ...fundos[0], valorCentavos: 10.5 }],
+      [{ ...fundos[0], dia: "2026-02-30" }],
+      [{ ...fundos[0], dia: "23/12/2026" }],
+    ]) {
+      assert.throws(() =>
+        salvarEstado({ ...corrigido, fundosCaixa: fundosInvalidos }, revisao)
+      )
+    }
+    assert.deepEqual(obterEstado().estado.fundosCaixa, fundos)
+  })
+
+  teste("fundo entra na gaveta e não mexe em recebido nem saldo", () => {
+    const exemplo = estadoDeExemplo()
+    const dia = new Date("2026-12-22T15:30:00.000Z")
+    const chave = chaveDiaLocal(dia)
+    const fundos = lancarFundo([], chave, 10000, dia)
+
+    const semFundo = resumirCaixa(
+      exemplo.comandas,
+      dia,
+      exemplo.pagamentosFiado,
+      exemplo.lancamentosCaixa,
+      []
+    )
+    const comFundo = resumirCaixa(
+      exemplo.comandas,
+      dia,
+      exemplo.pagamentosFiado,
+      exemplo.lancamentosCaixa,
+      fundos
+    )
+    const fundoZero = resumirCaixa(
+      exemplo.comandas,
+      dia,
+      exemplo.pagamentosFiado,
+      exemplo.lancamentosCaixa,
+      lancarFundo([], chave, 0, dia)
+    )
+
+    // Recebido 2400 (comanda) + 800 (fiado); saída 5000 em dinheiro.
+    assert.equal(semFundo.recebidoCentavos, 3200)
+    assert.equal(semFundo.saldoDiaCentavos, -1800)
+    assert.equal(semFundo.fundoCentavos, null)
+    assert.equal(semFundo.dinheiroRecebidoCentavos, 2200)
+    assert.equal(semFundo.dinheiroGavetaCentavos, 2200 - 5000)
+
+    assert.equal(comFundo.recebidoCentavos, semFundo.recebidoCentavos)
+    assert.equal(comFundo.saldoDiaCentavos, semFundo.saldoDiaCentavos)
+    assert.equal(comFundo.ticketMedioCentavos, semFundo.ticketMedioCentavos)
+    assert.deepEqual(comFundo.porForma, semFundo.porForma)
+    assert.equal(comFundo.fundoCentavos, 10000)
+    assert.equal(comFundo.dinheiroGavetaCentavos, 10000 + 2200 - 5000)
+
+    // Zero lançado é diferente de não lançado.
+    assert.equal(fundoZero.fundoCentavos, 0)
+    assert.equal(
+      fundoZero.dinheiroGavetaCentavos,
+      semFundo.dinheiroGavetaCentavos
+    )
+  })
+
+  teste("migração de schema: banco v1 com dados ganha fundos sem perder nada", () => {
+    fecharBanco()
+    const caminho = join(pasta, "schema-v1.db")
+    // Banco como a Fase 1 criou (schema v1, sem fundos_caixa), já
+    // inicializado e com dado real dentro.
+    const antigo = new DatabaseSync(caminho)
+    antigo.exec(`
+      CREATE TABLE meta (chave TEXT PRIMARY KEY, valor TEXT NOT NULL);
+      CREATE TABLE produtos (
+        id TEXT PRIMARY KEY, nome TEXT NOT NULL,
+        preco_centavos INTEGER NOT NULL CHECK (preco_centavos > 0),
+        categoria TEXT NOT NULL,
+        ativo INTEGER NOT NULL CHECK (ativo IN (0, 1)),
+        ordem INTEGER NOT NULL
+      );
+      CREATE TABLE comandas (
+        id TEXT PRIMARY KEY, cliente TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('aberta', 'paga', 'fiado')),
+        itens_json TEXT NOT NULL, pagamentos_json TEXT NOT NULL,
+        entregue_dinheiro_centavos INTEGER,
+        troco_centavos INTEGER NOT NULL DEFAULT 0,
+        aberta_em TEXT NOT NULL, fechada_em TEXT, ordem INTEGER NOT NULL
+      );
+      CREATE TABLE pagamentos_fiado (
+        id TEXT PRIMARY KEY, cliente TEXT NOT NULL,
+        valor_centavos INTEGER NOT NULL CHECK (valor_centavos > 0),
+        pagamentos_json TEXT NOT NULL,
+        entregue_dinheiro_centavos INTEGER,
+        troco_centavos INTEGER NOT NULL DEFAULT 0,
+        pago_em TEXT NOT NULL, ordem INTEGER NOT NULL
+      );
+      CREATE TABLE lancamentos_caixa (
+        id TEXT PRIMARY KEY,
+        tipo TEXT NOT NULL CHECK (tipo IN ('retirada', 'despesa')),
+        valor_centavos INTEGER NOT NULL CHECK (valor_centavos > 0),
+        forma TEXT NOT NULL CHECK (forma IN ('pix', 'cartao', 'dinheiro')),
+        motivo TEXT NOT NULL, criado_em TEXT NOT NULL, ordem INTEGER NOT NULL
+      );
+      INSERT INTO meta VALUES
+        ('versao_schema', '1'),
+        ('criado_em', '2026-12-23T03:00:00.000Z'),
+        ('inicializado_em', '2026-12-23T03:00:00.000Z'),
+        ('origem', 'migracao'),
+        ('revisao', '7');
+      INSERT INTO produtos VALUES
+        ('p1', 'Almoço', 2000, 'Refeição', 1, 0);
+    `)
+    antigo.close()
+
+    process.env.NUMO_DB_PATH = caminho
+    const migrado = obterEstado()
+    assert.equal(migrado.meta.versaoSchema, 2)
+    assert.equal(migrado.meta.revisao, 7)
+    assert.equal(migrado.meta.origem, "migracao")
+    assert.deepEqual(migrado.estado.produtos, [
+      {
+        id: "p1",
+        nome: "Almoço",
+        precoCentavos: 2000,
+        categoria: "Refeição",
+        ativo: true,
+      },
+    ])
+    assert.deepEqual(migrado.estado.fundosCaixa, [])
+
+    // E o fundo já pode ser lançado no banco migrado; reabrir de novo
+    // não muda nada (migração idempotente).
+    salvarEstado(
+      {
+        ...migrado.estado,
+        fundosCaixa: lancarFundo([], "2026-12-23", 5000),
+      },
+      7
+    )
+    fecharBanco()
+    const relido = obterEstado()
+    assert.equal(relido.meta.versaoSchema, 2)
+    assert.equal(relido.estado.fundosCaixa[0].valorCentavos, 5000)
+    assert.equal(relido.estado.produtos.length, 1)
+  })
+
+  teste("backup com fundos exporta/importa e backup antigo v1 importa", () => {
+    const exemplo = estadoDeExemplo()
+    const backup = montarBackup(exemplo)
+    assert.equal(backup.versao, 2)
+    const validado = validarBackup(JSON.parse(JSON.stringify(backup)))
+    assert.equal(validado.ok, true)
+    if (validado.ok) assert.deepEqual(validado.estado, exemplo)
+
+    // Backup da Fase 1 (v1, sem fundosCaixa nos dados): importa com
+    // fundos vazios, o resto igual.
+    const dadosV1 = { ...exemplo } as Record<string, unknown>
+    delete dadosV1.fundosCaixa
+    const backupV1 = {
+      formato: "numo-backup",
+      versao: 1,
+      exportadoEm: "2026-12-23T03:00:00.000Z",
+      dados: dadosV1,
+    }
+    const validadoV1 = validarBackup(JSON.parse(JSON.stringify(backupV1)))
+    assert.equal(validadoV1.ok, true)
+    if (validadoV1.ok) {
+      assert.deepEqual(validadoV1.estado.fundosCaixa, [])
+      assert.deepEqual(validadoV1.estado.comandas, exemplo.comandas)
+      const importado = importarEstado(validadoV1.estado)
+      assert.deepEqual(importado.estado.fundosCaixa, [])
+    }
   })
 
   console.log(`\n${passaram} testes do banco passaram.`)

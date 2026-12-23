@@ -11,6 +11,7 @@ import {
 } from "../estado"
 import type { Comanda } from "../comandas"
 import type { PagamentoFiado } from "../fiado"
+import type { FundoCaixa } from "../fundos-caixa"
 import type { LancamentoSaidaCaixa } from "../lancamentos-caixa"
 import type { Produto } from "../produtos"
 
@@ -30,7 +31,13 @@ import type { Produto } from "../produtos"
  * gravou no meio, recebe conflito em vez de sobrescrever em silêncio.
  */
 
-export const VERSAO_SCHEMA = 1
+/**
+ * v1: produtos, comandas, pagamentos_fiado, lancamentos_caixa.
+ * v2: + fundos_caixa (fundo de troco inicial por dia). A migração é
+ * só criar a tabela nova se não existir — banco existente com dados
+ * abre igual, sem perder nem resetar nada.
+ */
+export const VERSAO_SCHEMA = 2
 
 export interface MetaBanco {
   caminho: string
@@ -128,6 +135,12 @@ function abrirBanco(): DatabaseSync {
       pago_em TEXT NOT NULL,
       ordem INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS fundos_caixa (
+      dia TEXT PRIMARY KEY,
+      valor_centavos INTEGER NOT NULL CHECK (valor_centavos >= 0),
+      lancado_em TEXT NOT NULL,
+      corrigido_em TEXT
+    );
     CREATE TABLE IF NOT EXISTS lancamentos_caixa (
       id TEXT PRIMARY KEY,
       tipo TEXT NOT NULL CHECK (tipo IN ('retirada', 'despesa')),
@@ -145,6 +158,17 @@ function abrirBanco(): DatabaseSync {
   inserirMeta.run("versao_schema", String(VERSAO_SCHEMA))
   inserirMeta.run("criado_em", agora)
   inserirMeta.run("revisao", "0")
+  // Migração de schema: as tabelas acima nascem com IF NOT EXISTS,
+  // então banco antigo ganha só o que falta; aqui a versão registrada
+  // acompanha. Rodar de novo não muda nada (idempotente).
+  const versaoRegistrada = db
+    .prepare("SELECT valor FROM meta WHERE chave = 'versao_schema'")
+    .get() as unknown as { valor: string } | undefined
+  if (Number(versaoRegistrada?.valor ?? 0) < VERSAO_SCHEMA) {
+    db.prepare(
+      "INSERT INTO meta (chave, valor) VALUES ('versao_schema', ?) ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor"
+    ).run(String(VERSAO_SCHEMA))
+  }
   banco = db
   caminhoAberto = caminho
   return db
@@ -260,13 +284,28 @@ function lerEstado(db: DatabaseSync): EstadoNumo {
       criadoEm: String(linha.criado_em),
     })
   )
-  return { produtos, comandas, pagamentosFiado, lancamentosCaixa }
+  const fundosCaixa = (
+    db
+      .prepare(
+        "SELECT dia, valor_centavos, lancado_em, corrigido_em FROM fundos_caixa ORDER BY dia"
+      )
+      .all() as unknown as Record<string, unknown>[]
+  ).map(
+    (linha): FundoCaixa => ({
+      dia: String(linha.dia),
+      valorCentavos: Number(linha.valor_centavos),
+      lancadoEm: String(linha.lancado_em),
+      corrigidoEm:
+        linha.corrigido_em === null ? null : String(linha.corrigido_em),
+    })
+  )
+  return { produtos, comandas, pagamentosFiado, lancamentosCaixa, fundosCaixa }
 }
 
 /** Substitui todas as coleções. Chamar dentro de uma transação. */
 function gravarEstado(db: DatabaseSync, estado: EstadoNumo) {
   db.exec(
-    "DELETE FROM produtos; DELETE FROM comandas; DELETE FROM pagamentos_fiado; DELETE FROM lancamentos_caixa;"
+    "DELETE FROM produtos; DELETE FROM comandas; DELETE FROM pagamentos_fiado; DELETE FROM lancamentos_caixa; DELETE FROM fundos_caixa;"
   )
   const inserirProduto = db.prepare(
     "INSERT INTO produtos (id, nome, preco_centavos, categoria, ativo, ordem) VALUES (?, ?, ?, ?, ?, ?)"
@@ -330,6 +369,18 @@ function gravarEstado(db: DatabaseSync, estado: EstadoNumo) {
       lancamento.motivo,
       lancamento.criadoEm,
       ordem
+    )
+  })
+  const inserirFundo = db.prepare(
+    `INSERT INTO fundos_caixa (dia, valor_centavos, lancado_em, corrigido_em)
+     VALUES (?, ?, ?, ?)`
+  )
+  estado.fundosCaixa.forEach((fundo) => {
+    inserirFundo.run(
+      fundo.dia,
+      fundo.valorCentavos,
+      fundo.lancadoEm,
+      fundo.corrigidoEm
     )
   })
 }

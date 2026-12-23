@@ -39,7 +39,17 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { deslocarDia, formatarDiaExtenso, resumirCaixa } from "@/lib/caixa"
+import {
+  chaveDiaLocal,
+  deslocarDia,
+  formatarDiaExtenso,
+  resumirCaixa,
+} from "@/lib/caixa"
+import {
+  fundoDoDia,
+  lancarFundo,
+  validarValorFundo,
+} from "@/lib/fundos-caixa"
 import {
   ROTULOS_PAGAMENTO,
   formatarHorario,
@@ -57,8 +67,17 @@ import {
 } from "@/lib/lancamentos-caixa"
 import { useMontado } from "@/hooks/use-montado"
 import { atualizarEstado, useDados } from "@/lib/dados-cliente"
-import { COMANDAS_VAZIAS, LANCAMENTOS_VAZIOS, PAGAMENTOS_FIADO_VAZIOS } from "@/lib/estado"
-import { campoParaCentavos, formatarPreco } from "@/lib/produtos"
+import {
+  COMANDAS_VAZIAS,
+  FUNDOS_VAZIOS,
+  LANCAMENTOS_VAZIOS,
+  PAGAMENTOS_FIADO_VAZIOS,
+} from "@/lib/estado"
+import {
+  campoParaCentavos,
+  formatarPreco,
+  precoParaCampo,
+} from "@/lib/produtos"
 import { cn } from "@/lib/utils"
 
 const ICONES_FORMA: Record<FormaPagamento, typeof QrCodeIcon> = {
@@ -93,6 +112,7 @@ export default function Caixa() {
   const comandas = estado?.comandas ?? COMANDAS_VAZIAS
   const pagamentosFiado = estado?.pagamentosFiado ?? PAGAMENTOS_FIADO_VAZIOS
   const lancamentos = estado?.lancamentosCaixa ?? LANCAMENTOS_VAZIOS
+  const fundos = estado?.fundosCaixa ?? FUNDOS_VAZIOS
 
   const [saidaAberta, setSaidaAberta] = React.useState(false)
   const [formSaida, setFormSaida] = React.useState<FormularioSaida>(
@@ -104,6 +124,9 @@ export default function Caixa() {
   }>({})
   const [saidaParaExcluir, setSaidaParaExcluir] =
     React.useState<LancamentoSaidaCaixa | null>(null)
+  const [fundoAberto, setFundoAberto] = React.useState(false)
+  const [valorFundo, setValorFundo] = React.useState("")
+  const [erroFundo, setErroFundo] = React.useState<string | null>(null)
 
   // 0 = hoje, -1 = ontem… O dia em si só existe no aparelho (fuso local),
   // então o resumo nasce depois de montar, igual às "Fechadas hoje" da home.
@@ -112,9 +135,12 @@ export default function Caixa() {
   const dia = montado ? deslocarDia(new Date(), deslocamento) : null
   const resumo = React.useMemo(
     () =>
-      dia ? resumirCaixa(comandas, dia, pagamentosFiado, lancamentos) : null,
-    [comandas, dia, pagamentosFiado, lancamentos]
+      dia
+        ? resumirCaixa(comandas, dia, pagamentosFiado, lancamentos, fundos)
+        : null,
+    [comandas, dia, pagamentosFiado, lancamentos, fundos]
   )
+  const fundoAtual = dia ? fundoDoDia(fundos, chaveDiaLocal(dia)) : null
 
   function abrirNovaSaida() {
     setFormSaida(FORMULARIO_SAIDA_VAZIO)
@@ -141,6 +167,29 @@ export default function Caixa() {
     ] })
     setSaidaAberta(false)
     setDeslocamento(0)
+  }
+
+  function abrirFundo() {
+    setValorFundo(
+      fundoAtual ? precoParaCampo(fundoAtual.valorCentavos) : ""
+    )
+    setErroFundo(null)
+    setFundoAberto(true)
+  }
+
+  function salvarFundo(evento: React.FormEvent) {
+    evento.preventDefault()
+    if (!dia) return
+    const valorCentavos = campoParaCentavos(valorFundo)
+    const erro = validarValorFundo(valorCentavos)
+    setErroFundo(erro)
+    if (erro || valorCentavos === null) return
+    // O fundo é do dia exibido no seletor (pode ser retroativo); o
+    // lançamento/correção fica registrado com a data de agora.
+    atualizarEstado({
+      fundosCaixa: lancarFundo(fundos, chaveDiaLocal(dia), valorCentavos),
+    })
+    setFundoAberto(false)
   }
 
   function excluirSaida() {
@@ -238,6 +287,34 @@ export default function Caixa() {
 
       {resumo && (
         <>
+          <section
+            aria-label="Fundo de troco inicial do dia"
+            className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl bg-muted/50 px-4 py-3"
+          >
+            <span className="flex items-center gap-2 text-sm text-muted-foreground">
+              <HugeiconsIcon icon={BanknoteIcon} size={18} strokeWidth={1.8} />
+              Fundo de troco inicial
+            </span>
+            {fundoAtual ? (
+              <span className="text-[15px] font-semibold tabular-nums">
+                {formatarPreco(fundoAtual.valorCentavos)}
+              </span>
+            ) : (
+              <span className="text-sm text-muted-foreground">
+                Não lançado neste dia
+                {deslocamento === 0 &&
+                  " — conte o dinheiro da gaveta e lance pra conferir o esperado"}
+              </span>
+            )}
+            <Button
+              variant="secondary"
+              onClick={abrirFundo}
+              className="ml-auto h-11 px-4 text-[15px]"
+            >
+              {fundoAtual ? "Corrigir fundo" : "Lançar fundo"}
+            </Button>
+          </section>
+
           <div className="grid gap-2 sm:grid-cols-2">
             <section
               aria-label="Recebido no dia"
@@ -314,7 +391,9 @@ export default function Caixa() {
                 <strong className="font-semibold text-foreground tabular-nums">
                   {formatarPreco(resumo.dinheiroGavetaCentavos)}
                 </strong>{" "}
-                (sem fundo de troco inicial)
+                {resumo.fundoCentavos !== null
+                  ? `(fundo ${formatarPreco(resumo.fundoCentavos)} + dinheiro recebido ${formatarPreco(resumo.dinheiroRecebidoCentavos)} − saídas em dinheiro ${formatarPreco(resumo.saidasDinheiroCentavos)})`
+                  : "(sem fundo de troco inicial lançado)"}
               </span>
             </section>
 
@@ -653,6 +732,63 @@ export default function Caixa() {
         </DialogContent>
       </Dialog>
 
+      <Dialog open={fundoAberto} onOpenChange={setFundoAberto}>
+        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {fundoAtual
+                ? "Corrigir fundo de troco"
+                : "Lançar fundo de troco"}
+            </DialogTitle>
+            <DialogDescription>
+              O dinheiro em espécie que já estava na gaveta na abertura
+              {dia ? ` de ${formatarDiaExtenso(dia).toLowerCase()}` : ""}.
+              O fundo não é receita: ele só entra no dinheiro esperado na
+              gaveta, sem mexer no recebido nem no saldo do dia.
+            </DialogDescription>
+          </DialogHeader>
+
+          <form onSubmit={salvarFundo} className="flex flex-col gap-4" noValidate>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="fundo-valor">Valor contado na gaveta (R$)</Label>
+              <Input
+                id="fundo-valor"
+                value={valorFundo}
+                onChange={(e) => setValorFundo(e.target.value)}
+                placeholder="50,00"
+                inputMode="decimal"
+                aria-invalid={!!erroFundo}
+                className="h-11 text-base"
+                autoComplete="off"
+              />
+              {erroFundo && (
+                <p className="text-sm text-destructive">{erroFundo}</p>
+              )}
+              <p className="text-xs text-muted-foreground">
+                Abriu sem dinheiro na gaveta? Lance 0 — assim o dia fica
+                registrado como conferido, diferente de não lançar nada.
+                {fundoAtual &&
+                  ` Valor atual: ${formatarPreco(fundoAtual.valorCentavos)}.`}
+              </p>
+            </div>
+
+            <DialogFooter className="gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => setFundoAberto(false)}
+                className="h-11 px-5 text-[15px]"
+              >
+                Cancelar
+              </Button>
+              <Button type="submit" className="h-11 px-5 text-[15px]">
+                {fundoAtual ? "Salvar correção" : "Lançar fundo"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
       <AlertDialog
         open={saidaParaExcluir !== null}
         onOpenChange={(aberto) => {
@@ -684,7 +820,7 @@ export default function Caixa() {
       </AlertDialog>
 
       <p className="text-xs text-muted-foreground">
-        Os movimentos ficam salvos neste aparelho por enquanto.
+        Os movimentos ficam salvos no banco local deste computador.
       </p>
     </div>
   )
