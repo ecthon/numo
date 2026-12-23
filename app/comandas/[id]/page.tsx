@@ -2,6 +2,8 @@ import { Suspense } from "react"
 
 import { ComandaDetalhe } from "@/components/comanda-detalhe"
 
+export const instant = false
+
 async function Conteudo({ params }: PageProps<"/comandas/[id]">) {
   const { id } = await params
   return <ComandaDetalhe id={id} />
