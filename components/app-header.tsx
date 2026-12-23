@@ -9,6 +9,7 @@ const TITULOS: Record<string, string> = {
   "/": "Comandas",
   "/comandas": "Comandas",
   "/caixa": "Caixa",
+  "/fiado": "Fiado",
   "/produtos": "Produtos",
 }
 

@@ -18,7 +18,6 @@ import {
   SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
-  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
   useSidebar,
@@ -27,7 +26,7 @@ import {
 const navegacao = [
   { titulo: "Comandas", icone: ReceiptTextIcon, href: "/" },
   { titulo: "Caixa", icone: Cash01Icon, href: "/caixa" },
-  { titulo: "Fiado", icone: Coins01Icon, href: null },
+  { titulo: "Fiado", icone: Coins01Icon, href: "/fiado" },
   { titulo: "Produtos", icone: PackageIcon, href: "/produtos" },
 ] as const
 
@@ -53,34 +52,25 @@ export function AppSidebar() {
             <SidebarMenu className="gap-1">
               {navegacao.map((item) => {
                 const ativo =
-                  item.href !== null &&
-                  (item.href === "/"
+                  item.href === "/"
                     ? pathname === "/" || pathname.startsWith("/comandas/")
-                    : pathname.startsWith(item.href))
+                    : pathname.startsWith(item.href)
                 return (
                   <SidebarMenuItem key={item.titulo}>
                     <SidebarMenuButton
                       isActive={ativo}
-                      disabled={item.href === null}
                       tooltip={item.titulo}
                       className="h-11 text-[15px] [&_svg]:size-5"
                       render={
-                        item.href ? (
-                          <Link
-                            href={item.href}
-                            onClick={() => setOpenMobile(false)}
-                          />
-                        ) : undefined
+                        <Link
+                          href={item.href}
+                          onClick={() => setOpenMobile(false)}
+                        />
                       }
                     >
                       <HugeiconsIcon icon={item.icone} strokeWidth={1.8} />
                       <span>{item.titulo}</span>
                     </SidebarMenuButton>
-                    {item.href === null && (
-                      <SidebarMenuBadge className="text-sidebar-foreground/50">
-                        em breve
-                      </SidebarMenuBadge>
-                    )}
                   </SidebarMenuItem>
                 )
               })}

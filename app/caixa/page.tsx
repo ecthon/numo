@@ -25,9 +25,14 @@ import {
   lerComandasBruto,
   lerComandasServidor,
   quantidadeItens,
-  totalComanda,
   type FormaPagamento,
 } from "@/lib/comandas"
+import {
+  assinarFiado,
+  interpretarPagamentosFiado,
+  lerFiadoBruto,
+  lerFiadoServidor,
+} from "@/lib/fiado"
 import { useMontado } from "@/hooks/use-montado"
 import { formatarPreco } from "@/lib/produtos"
 
@@ -46,6 +51,15 @@ export default function Caixa() {
     lerComandasServidor
   )
   const comandas = React.useMemo(() => interpretarComandas(bruto), [bruto])
+  const brutoFiado = React.useSyncExternalStore(
+    assinarFiado,
+    lerFiadoBruto,
+    lerFiadoServidor
+  )
+  const pagamentosFiado = React.useMemo(
+    () => interpretarPagamentosFiado(brutoFiado),
+    [brutoFiado]
+  )
 
   // 0 = hoje, -1 = ontem… O dia em si só existe no aparelho (fuso local),
   // então o resumo nasce depois de montar, igual às "Fechadas hoje" da home.
@@ -53,8 +67,8 @@ export default function Caixa() {
   const montado = useMontado()
   const dia = montado ? deslocarDia(new Date(), deslocamento) : null
   const resumo = React.useMemo(
-    () => (dia ? resumirCaixa(comandas, dia) : null),
-    [comandas, dia]
+    () => (dia ? resumirCaixa(comandas, dia, pagamentosFiado) : null),
+    [comandas, dia, pagamentosFiado]
   )
 
   return (
@@ -158,6 +172,8 @@ export default function Caixa() {
                   : "comandas pagas"}
                 {resumo.ticketMedioCentavos !== null &&
                   ` · ticket médio de ${formatarPreco(resumo.ticketMedioCentavos)}`}
+                {resumo.quantidadePagamentosFiado > 0 &&
+                  ` · inclui ${formatarPreco(resumo.recebidoFiadoCentavos)} de fiado recebido`}
               </span>
             </section>
 
@@ -253,46 +269,82 @@ export default function Caixa() {
                   </h3>
                   <p className="max-w-sm text-sm text-muted-foreground">
                     {deslocamento === 0
-                      ? "Quando fechar uma comanda, ela aparece aqui com a forma de pagamento."
-                      : "Nenhuma comanda foi fechada neste dia."}
+                      ? "Quando fechar uma comanda ou receber um fiado, aparece aqui com a forma de pagamento."
+                      : "Nenhuma comanda foi fechada nem fiado recebido neste dia."}
                   </p>
                 </div>
               </div>
             ) : (
               <ul className="flex flex-col gap-2">
-                {resumo.movimentos.map((comanda) => (
-                  <li key={comanda.id}>
-                    <Link
-                      href={`/comandas/${comanda.id}`}
-                      className="flex min-h-16 items-center gap-3 rounded-xl bg-muted/50 px-4 py-3 transition-colors hover:bg-muted"
-                    >
-                      <span className="shrink-0 text-sm text-muted-foreground tabular-nums">
-                        {comanda.fechadaEm
-                          ? formatarHorario(comanda.fechadaEm)
-                          : ""}
-                      </span>
-                      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                        <span className="truncate text-[15px] font-medium">
-                          {comanda.cliente}
+                {resumo.movimentos.map((movimento) =>
+                  movimento.tipo === "pagamento-fiado" ? (
+                    <li key={movimento.pagamento.id}>
+                      <Link
+                        href="/fiado"
+                        className="flex min-h-16 items-center gap-3 rounded-xl bg-muted/50 px-4 py-3 transition-colors hover:bg-muted"
+                      >
+                        <span className="shrink-0 text-sm text-muted-foreground tabular-nums">
+                          {formatarHorario(movimento.ocorridoEm)}
                         </span>
-                        <span className="text-sm text-muted-foreground">
-                          {quantidadeItens(comanda)}{" "}
-                          {quantidadeItens(comanda) === 1 ? "item" : "itens"}
-                        </span>
-                      </div>
-                      {comanda.status === "paga" && comanda.formaPagamento ? (
+                        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                          <span className="truncate text-[15px] font-medium">
+                            {movimento.pagamento.cliente}
+                          </span>
+                          <span className="text-sm text-muted-foreground">
+                            Pagamento de fiado
+                          </span>
+                        </div>
                         <Badge variant="secondary">
-                          {ROTULOS_PAGAMENTO[comanda.formaPagamento]}
+                          {
+                            ROTULOS_PAGAMENTO[
+                              movimento.pagamento.formaPagamento
+                            ]
+                          }
                         </Badge>
-                      ) : (
-                        <Badge variant="outline">Fiado</Badge>
-                      )}
-                      <span className="shrink-0 text-[15px] font-semibold tabular-nums">
-                        {formatarPreco(totalComanda(comanda))}
-                      </span>
-                    </Link>
-                  </li>
-                ))}
+                        <span className="shrink-0 text-[15px] font-semibold tabular-nums">
+                          {formatarPreco(movimento.totalCentavos)}
+                        </span>
+                      </Link>
+                    </li>
+                  ) : (
+                    <li key={movimento.comanda.id}>
+                      <Link
+                        href={`/comandas/${movimento.comanda.id}`}
+                        className="flex min-h-16 items-center gap-3 rounded-xl bg-muted/50 px-4 py-3 transition-colors hover:bg-muted"
+                      >
+                        <span className="shrink-0 text-sm text-muted-foreground tabular-nums">
+                          {formatarHorario(movimento.ocorridoEm)}
+                        </span>
+                        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                          <span className="truncate text-[15px] font-medium">
+                            {movimento.comanda.cliente}
+                          </span>
+                          <span className="text-sm text-muted-foreground">
+                            {quantidadeItens(movimento.comanda)}{" "}
+                            {quantidadeItens(movimento.comanda) === 1
+                              ? "item"
+                              : "itens"}
+                          </span>
+                        </div>
+                        {movimento.comanda.status === "paga" &&
+                        movimento.comanda.formaPagamento ? (
+                          <Badge variant="secondary">
+                            {
+                              ROTULOS_PAGAMENTO[
+                                movimento.comanda.formaPagamento
+                              ]
+                            }
+                          </Badge>
+                        ) : (
+                          <Badge variant="outline">Fiado</Badge>
+                        )}
+                        <span className="shrink-0 text-[15px] font-semibold tabular-nums">
+                          {formatarPreco(movimento.totalCentavos)}
+                        </span>
+                      </Link>
+                    </li>
+                  )
+                )}
               </ul>
             )}
           </section>
