@@ -281,7 +281,7 @@ export function formatarHorario(iso: string): string {
 }
 
 /* ------------------------------------------------------------------ */
-/* Persistência local (mesmo padrão de lib/produtos.ts)                */
+/* Leitura dos dados antigos do navegador (só para a migração)       */
 /* ------------------------------------------------------------------ */
 
 function ehItem(valor: unknown): valor is ItemComanda {
@@ -356,42 +356,3 @@ export function interpretarComandas(bruto: string | null): Comanda[] {
   }
 }
 
-const ouvintes = new Set<() => void>()
-
-function avisar() {
-  ouvintes.forEach((ouvinte) => ouvinte())
-}
-
-export function assinarComandas(ouvinte: () => void): () => void {
-  ouvintes.add(ouvinte)
-  const aoMudarOutraAba = (evento: StorageEvent) => {
-    if (evento.key === CHAVE_COMANDAS) ouvinte()
-  }
-  window.addEventListener("storage", aoMudarOutraAba)
-  return () => {
-    ouvintes.delete(ouvinte)
-    window.removeEventListener("storage", aoMudarOutraAba)
-  }
-}
-
-/** Snapshot bruto; no servidor é `null` (a tela mostra o estado inicial). */
-export function lerComandasBruto(): string | null {
-  try {
-    return window.localStorage.getItem(CHAVE_COMANDAS)
-  } catch {
-    return null
-  }
-}
-
-export function lerComandasServidor(): string | null {
-  return null
-}
-
-export function salvarComandas(comandas: Comanda[]) {
-  try {
-    window.localStorage.setItem(CHAVE_COMANDAS, JSON.stringify(comandas))
-  } catch {
-    // Aparelho sem espaço/permissão: a lista continua na tela nesta sessão.
-  }
-  avisar()
-}

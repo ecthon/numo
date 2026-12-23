@@ -1,0 +1,444 @@
+import { mkdirSync } from "node:fs"
+import { dirname, resolve } from "node:path"
+import { DatabaseSync } from "node:sqlite"
+
+import {
+  ehEstadoSomenteSeed,
+  ESTADO_VAZIO,
+  temConteudo,
+  validarEstado,
+  type EstadoNumo,
+} from "../estado"
+import type { Comanda } from "../comandas"
+import type { PagamentoFiado } from "../fiado"
+import type { LancamentoSaidaCaixa } from "../lancamentos-caixa"
+import type { Produto } from "../produtos"
+
+/**
+ * Banco local do Numo (Fase 1 do modo local): SQLite embutido no Node
+ * (`node:sqlite`, sem compilação nativa no Windows), um arquivo só no
+ * PC da cantina — padrão `dados/numo.db`, sobrescrevível com a
+ * variável de ambiente NUMO_DB_PATH.
+ *
+ * Tabelas relacionais por coleção; itens da comanda e linhas de
+ * pagamento são colunas JSON porque são snapshots que só são lidos e
+ * gravados junto do registro pai (nunca consultados sozinhos), o que
+ * mantém a integridade sem tabelas-filhas para sincronizar.
+ *
+ * Toda escrita do estado acontece numa transação só, com revisão
+ * crescente: quem grava informa a revisão que leu e, se outra aba
+ * gravou no meio, recebe conflito em vez de sobrescrever em silêncio.
+ */
+
+export const VERSAO_SCHEMA = 1
+
+export interface MetaBanco {
+  caminho: string
+  versaoSchema: number
+  /** false = banco recém-criado, aguardando migração ou seed. */
+  inicializado: boolean
+  /** 'migracao' (veio do navegador), 'seed' (primeira abertura) ou 'importacao'. */
+  origem: string | null
+  criadoEm: string | null
+  inicializadoEm: string | null
+  revisao: number
+}
+
+export interface EstadoComMeta {
+  estado: EstadoNumo
+  meta: MetaBanco
+}
+
+export class ConflitoRevisaoError extends Error {
+  constructor() {
+    super(
+      "Os dados mudaram em outra aba ou janela. Recarregue a página para ver a versão mais recente."
+    )
+    this.name = "ConflitoRevisaoError"
+  }
+}
+
+export class BancoJaInicializadoError extends Error {
+  constructor() {
+    super("O banco local já tem dados; a migração não sobrescreve nada.")
+    this.name = "BancoJaInicializadoError"
+  }
+}
+
+function caminhoBanco(): string {
+  const configurado = process.env.NUMO_DB_PATH?.trim()
+  return resolve(/* turbopackIgnore: true */ configurado || "dados/numo.db")
+}
+
+let banco: DatabaseSync | null = null
+let caminhoAberto: string | null = null
+
+function abrirBanco(): DatabaseSync {
+  const caminho = caminhoBanco()
+  if (banco && caminhoAberto === caminho) return banco
+  if (banco) {
+    banco.close()
+    banco = null
+    caminhoAberto = null
+  }
+  mkdirSync(dirname(caminho), { recursive: true })
+  let db: DatabaseSync
+  try {
+    db = new DatabaseSync(caminho)
+  } catch (erro) {
+    throw new Error(
+      `Não consegui abrir o banco local em ${caminho}. Confira se a pasta existe e pode ser gravada. (${erro instanceof Error ? erro.message : String(erro)})`
+    )
+  }
+  db.exec("PRAGMA journal_mode = WAL")
+  db.exec("PRAGMA foreign_keys = ON")
+  db.exec("PRAGMA busy_timeout = 5000")
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS meta (
+      chave TEXT PRIMARY KEY,
+      valor TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS produtos (
+      id TEXT PRIMARY KEY,
+      nome TEXT NOT NULL,
+      preco_centavos INTEGER NOT NULL CHECK (preco_centavos > 0),
+      categoria TEXT NOT NULL,
+      ativo INTEGER NOT NULL CHECK (ativo IN (0, 1)),
+      ordem INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS comandas (
+      id TEXT PRIMARY KEY,
+      cliente TEXT NOT NULL,
+      status TEXT NOT NULL CHECK (status IN ('aberta', 'paga', 'fiado')),
+      itens_json TEXT NOT NULL,
+      pagamentos_json TEXT NOT NULL,
+      entregue_dinheiro_centavos INTEGER,
+      troco_centavos INTEGER NOT NULL DEFAULT 0,
+      aberta_em TEXT NOT NULL,
+      fechada_em TEXT,
+      ordem INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS pagamentos_fiado (
+      id TEXT PRIMARY KEY,
+      cliente TEXT NOT NULL,
+      valor_centavos INTEGER NOT NULL CHECK (valor_centavos > 0),
+      pagamentos_json TEXT NOT NULL,
+      entregue_dinheiro_centavos INTEGER,
+      troco_centavos INTEGER NOT NULL DEFAULT 0,
+      pago_em TEXT NOT NULL,
+      ordem INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS lancamentos_caixa (
+      id TEXT PRIMARY KEY,
+      tipo TEXT NOT NULL CHECK (tipo IN ('retirada', 'despesa')),
+      valor_centavos INTEGER NOT NULL CHECK (valor_centavos > 0),
+      forma TEXT NOT NULL CHECK (forma IN ('pix', 'cartao', 'dinheiro')),
+      motivo TEXT NOT NULL,
+      criado_em TEXT NOT NULL,
+      ordem INTEGER NOT NULL
+    );
+  `)
+  const agora = new Date().toISOString()
+  const inserirMeta = db.prepare(
+    "INSERT OR IGNORE INTO meta (chave, valor) VALUES (?, ?)"
+  )
+  inserirMeta.run("versao_schema", String(VERSAO_SCHEMA))
+  inserirMeta.run("criado_em", agora)
+  inserirMeta.run("revisao", "0")
+  banco = db
+  caminhoAberto = caminho
+  return db
+}
+
+/** Fecha a conexão (testes que simulam reiniciar o servidor). */
+export function fecharBanco() {
+  if (banco) {
+    banco.close()
+    banco = null
+    caminhoAberto = null
+  }
+}
+
+function lerMeta(db: DatabaseSync): MetaBanco {
+  const linhas = db
+    .prepare("SELECT chave, valor FROM meta")
+    .all() as unknown as { chave: string; valor: string }[]
+  const mapa = new Map(linhas.map((linha) => [linha.chave, linha.valor]))
+  return {
+    caminho: caminhoAberto ?? caminhoBanco(),
+    versaoSchema: Number(mapa.get("versao_schema") ?? VERSAO_SCHEMA),
+    inicializado: mapa.get("inicializado_em") !== undefined,
+    origem: mapa.get("origem") ?? null,
+    criadoEm: mapa.get("criado_em") ?? null,
+    inicializadoEm: mapa.get("inicializado_em") ?? null,
+    revisao: Number(mapa.get("revisao") ?? 0),
+  }
+}
+
+function gravarMeta(db: DatabaseSync, chave: string, valor: string) {
+  db.prepare(
+    "INSERT INTO meta (chave, valor) VALUES (?, ?) ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor"
+  ).run(chave, valor)
+}
+
+function lerEstado(db: DatabaseSync): EstadoNumo {
+  const produtos = (
+    db
+      .prepare(
+        "SELECT id, nome, preco_centavos, categoria, ativo FROM produtos ORDER BY ordem"
+      )
+      .all() as unknown as Record<string, unknown>[]
+  ).map(
+    (linha): Produto => ({
+      id: String(linha.id),
+      nome: String(linha.nome),
+      precoCentavos: Number(linha.preco_centavos),
+      categoria: linha.categoria as Produto["categoria"],
+      ativo: Number(linha.ativo) === 1,
+    })
+  )
+  const comandas = (
+    db
+      .prepare(
+        `SELECT id, cliente, status, itens_json, pagamentos_json,
+                entregue_dinheiro_centavos, troco_centavos, aberta_em, fechada_em
+         FROM comandas ORDER BY ordem`
+      )
+      .all() as unknown as Record<string, unknown>[]
+  ).map(
+    (linha): Comanda => ({
+      id: String(linha.id),
+      cliente: String(linha.cliente),
+      status: linha.status as Comanda["status"],
+      itens: JSON.parse(String(linha.itens_json)),
+      pagamentos: JSON.parse(String(linha.pagamentos_json)),
+      entregueDinheiroCentavos:
+        linha.entregue_dinheiro_centavos === null
+          ? null
+          : Number(linha.entregue_dinheiro_centavos),
+      trocoCentavos: Number(linha.troco_centavos),
+      abertaEm: String(linha.aberta_em),
+      fechadaEm: linha.fechada_em === null ? null : String(linha.fechada_em),
+    })
+  )
+  const pagamentosFiado = (
+    db
+      .prepare(
+        `SELECT id, cliente, valor_centavos, pagamentos_json,
+                entregue_dinheiro_centavos, troco_centavos, pago_em
+         FROM pagamentos_fiado ORDER BY ordem`
+      )
+      .all() as unknown as Record<string, unknown>[]
+  ).map(
+    (linha): PagamentoFiado => ({
+      id: String(linha.id),
+      cliente: String(linha.cliente),
+      valorCentavos: Number(linha.valor_centavos),
+      pagamentos: JSON.parse(String(linha.pagamentos_json)),
+      entregueDinheiroCentavos:
+        linha.entregue_dinheiro_centavos === null
+          ? null
+          : Number(linha.entregue_dinheiro_centavos),
+      trocoCentavos: Number(linha.troco_centavos),
+      pagoEm: String(linha.pago_em),
+    })
+  )
+  const lancamentosCaixa = (
+    db
+      .prepare(
+        `SELECT id, tipo, valor_centavos, forma, motivo, criado_em
+         FROM lancamentos_caixa ORDER BY ordem`
+      )
+      .all() as unknown as Record<string, unknown>[]
+  ).map(
+    (linha): LancamentoSaidaCaixa => ({
+      id: String(linha.id),
+      tipo: linha.tipo as LancamentoSaidaCaixa["tipo"],
+      valorCentavos: Number(linha.valor_centavos),
+      forma: linha.forma as LancamentoSaidaCaixa["forma"],
+      motivo: String(linha.motivo),
+      criadoEm: String(linha.criado_em),
+    })
+  )
+  return { produtos, comandas, pagamentosFiado, lancamentosCaixa }
+}
+
+/** Substitui todas as coleções. Chamar dentro de uma transação. */
+function gravarEstado(db: DatabaseSync, estado: EstadoNumo) {
+  db.exec(
+    "DELETE FROM produtos; DELETE FROM comandas; DELETE FROM pagamentos_fiado; DELETE FROM lancamentos_caixa;"
+  )
+  const inserirProduto = db.prepare(
+    "INSERT INTO produtos (id, nome, preco_centavos, categoria, ativo, ordem) VALUES (?, ?, ?, ?, ?, ?)"
+  )
+  estado.produtos.forEach((produto, ordem) => {
+    inserirProduto.run(
+      produto.id,
+      produto.nome,
+      produto.precoCentavos,
+      produto.categoria,
+      produto.ativo ? 1 : 0,
+      ordem
+    )
+  })
+  const inserirComanda = db.prepare(
+    `INSERT INTO comandas (id, cliente, status, itens_json, pagamentos_json,
+       entregue_dinheiro_centavos, troco_centavos, aberta_em, fechada_em, ordem)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  )
+  estado.comandas.forEach((comanda, ordem) => {
+    inserirComanda.run(
+      comanda.id,
+      comanda.cliente,
+      comanda.status,
+      JSON.stringify(comanda.itens),
+      JSON.stringify(comanda.pagamentos),
+      comanda.entregueDinheiroCentavos,
+      comanda.trocoCentavos,
+      comanda.abertaEm,
+      comanda.fechadaEm,
+      ordem
+    )
+  })
+  const inserirPagamento = db.prepare(
+    `INSERT INTO pagamentos_fiado (id, cliente, valor_centavos, pagamentos_json,
+       entregue_dinheiro_centavos, troco_centavos, pago_em, ordem)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+  )
+  estado.pagamentosFiado.forEach((pagamento, ordem) => {
+    inserirPagamento.run(
+      pagamento.id,
+      pagamento.cliente,
+      pagamento.valorCentavos,
+      JSON.stringify(pagamento.pagamentos),
+      pagamento.entregueDinheiroCentavos,
+      pagamento.trocoCentavos,
+      pagamento.pagoEm,
+      ordem
+    )
+  })
+  const inserirLancamento = db.prepare(
+    `INSERT INTO lancamentos_caixa (id, tipo, valor_centavos, forma, motivo, criado_em, ordem)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`
+  )
+  estado.lancamentosCaixa.forEach((lancamento, ordem) => {
+    inserirLancamento.run(
+      lancamento.id,
+      lancamento.tipo,
+      lancamento.valorCentavos,
+      lancamento.forma,
+      lancamento.motivo,
+      lancamento.criadoEm,
+      ordem
+    )
+  })
+}
+
+function emTransacao<T>(db: DatabaseSync, operacao: () => T): T {
+  db.exec("BEGIN IMMEDIATE")
+  try {
+    const resultado = operacao()
+    db.exec("COMMIT")
+    return resultado
+  } catch (erro) {
+    try {
+      db.exec("ROLLBACK")
+    } catch {
+      // Transação já encerrada; o erro original é o que importa.
+    }
+    throw erro
+  }
+}
+
+function validarOuLancar(valor: unknown): EstadoNumo {
+  const resultado = validarEstado(valor)
+  if (!resultado.ok) throw new Error(resultado.erro)
+  return resultado.estado
+}
+
+export function obterEstado(): EstadoComMeta {
+  const db = abrirBanco()
+  const meta = lerMeta(db)
+  return {
+    estado: meta.inicializado ? lerEstado(db) : ESTADO_VAZIO,
+    meta,
+  }
+}
+
+/**
+ * Primeira gravação do banco: migração do navegador ou seed.
+ * Banco já inicializado recusa — com uma única exceção, a rede de
+ * segurança da migração: se o banco nasceu só do seed de exemplo
+ * (origem 'seed', os 5 produtos intocados e nenhum outro registro)
+ * e chegam dados antigos reais do navegador, a migração substitui
+ * o seed. Isso cobre abrir primeiro por um endereço sem os dados
+ * antigos (127.0.0.1 em vez de localhost, por exemplo) e só depois
+ * pelo endereço onde eles estão. Banco com qualquer dado real —
+ * inclusive preço de produto editado — nunca é sobrescrito.
+ */
+export function inicializarBanco(
+  valor: unknown,
+  origem: "migracao" | "seed"
+): EstadoComMeta {
+  const estado = validarOuLancar(valor)
+  const db = abrirBanco()
+  return emTransacao(db, () => {
+    const meta = lerMeta(db)
+    if (meta.inicializado) {
+      const podeSubstituirSeed =
+        origem === "migracao" &&
+        meta.origem === "seed" &&
+        ehEstadoSomenteSeed(lerEstado(db)) &&
+        temConteudo(estado) &&
+        !ehEstadoSomenteSeed(estado)
+      if (!podeSubstituirSeed) throw new BancoJaInicializadoError()
+      gravarEstado(db, estado)
+      gravarMeta(db, "inicializado_em", new Date().toISOString())
+      gravarMeta(db, "origem", "migracao")
+      gravarMeta(db, "revisao", String(meta.revisao + 1))
+      return { estado: lerEstado(db), meta: lerMeta(db) }
+    }
+    gravarEstado(db, estado)
+    gravarMeta(db, "inicializado_em", new Date().toISOString())
+    gravarMeta(db, "origem", origem)
+    gravarMeta(db, "revisao", "1")
+    return { estado: lerEstado(db), meta: lerMeta(db) }
+  })
+}
+
+/**
+ * Grava o estado completo se a revisão confere com a que o cliente leu.
+ * É a escrita normal do dia a dia (uma pessoa operando, estado pequeno,
+ * transação atômica: ou grava tudo, ou não grava nada).
+ */
+export function salvarEstado(
+  valor: unknown,
+  revisaoEsperada: number
+): EstadoComMeta {
+  const estado = validarOuLancar(valor)
+  const db = abrirBanco()
+  return emTransacao(db, () => {
+    const meta = lerMeta(db)
+    if (!meta.inicializado) throw new BancoJaInicializadoError()
+    if (meta.revisao !== revisaoEsperada) throw new ConflitoRevisaoError()
+    gravarEstado(db, estado)
+    gravarMeta(db, "revisao", String(meta.revisao + 1))
+    return { estado: lerEstado(db), meta: lerMeta(db) }
+  })
+}
+
+/** Importação de backup: substitui tudo, em transação, marcando a origem. */
+export function importarEstado(valor: unknown): EstadoComMeta {
+  const estado = validarOuLancar(valor)
+  const db = abrirBanco()
+  return emTransacao(db, () => {
+    const meta = lerMeta(db)
+    gravarEstado(db, estado)
+    if (!meta.inicializado) {
+      gravarMeta(db, "inicializado_em", new Date().toISOString())
+    }
+    gravarMeta(db, "origem", "importacao")
+    gravarMeta(db, "revisao", String(meta.revisao + 1))
+    return { estado: lerEstado(db), meta: lerMeta(db) }
+  })
+}

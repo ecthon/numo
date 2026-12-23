@@ -11,6 +11,7 @@ const TITULOS: Record<string, string> = {
   "/caixa": "Caixa",
   "/fiado": "Fiado",
   "/produtos": "Produtos",
+  "/configuracoes": "Configurações",
 }
 
 export function AppHeader() {

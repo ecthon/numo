@@ -8,11 +8,13 @@ import {
   Coins01Icon,
   PackageIcon,
   ReceiptTextIcon,
+  Settings01Icon,
 } from "@hugeicons/core-free-icons"
 
 import {
   Sidebar,
   SidebarContent,
+  SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
   SidebarGroupLabel,
@@ -78,6 +80,26 @@ export function AppSidebar() {
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
+      <SidebarFooter>
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton
+              isActive={pathname.startsWith("/configuracoes")}
+              tooltip="Configurações"
+              className="h-11 text-[15px] [&_svg]:size-5"
+              render={
+                <Link
+                  href="/configuracoes"
+                  onClick={() => setOpenMobile(false)}
+                />
+              }
+            >
+              <HugeiconsIcon icon={Settings01Icon} strokeWidth={1.8} />
+              <span>Configurações</span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </SidebarFooter>
     </Sidebar>
   )
 }

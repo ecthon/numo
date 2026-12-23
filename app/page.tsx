@@ -24,50 +24,29 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import {
-  assinarComandas,
   buscarComandas,
   comandaAbertaComNome,
   comandasAbertas,
   criarComanda,
   fechadasHoje,
   formatarHorario,
-  interpretarComandas,
-  lerComandasBruto,
-  lerComandasServidor,
   nomesSugeridos,
   quantidadeItens,
   rotuloPagamentos,
-  salvarComandas,
   semAcento,
   totalComanda,
 } from "@/lib/comandas"
 import { chaveDiaLocal } from "@/lib/caixa"
-import {
-  assinarFiado,
-  interpretarPagamentosFiado,
-  lerFiadoBruto,
-  lerFiadoServidor,
-} from "@/lib/fiado"
+import { atualizarEstado, useDados } from "@/lib/dados-cliente"
+import { COMANDAS_VAZIAS, PAGAMENTOS_FIADO_VAZIOS } from "@/lib/estado"
 import { useMontado } from "@/hooks/use-montado"
 import { formatarPreco } from "@/lib/produtos"
 
 export default function Home() {
   const router = useRouter()
-  const bruto = React.useSyncExternalStore(
-    assinarComandas,
-    lerComandasBruto,
-    lerComandasServidor
-  )
-  const comandas = React.useMemo(() => interpretarComandas(bruto), [bruto])
-  const brutoFiado = React.useSyncExternalStore(
-    assinarFiado,
-    lerFiadoBruto,
-    lerFiadoServidor
-  )
-  const pagamentosFiado = React.useMemo(
-    () => interpretarPagamentosFiado(brutoFiado),
-    [brutoFiado]
-  )
+  const { estado } = useDados()
+  const comandas = estado?.comandas ?? COMANDAS_VAZIAS
+  const pagamentosFiado = estado?.pagamentosFiado ?? PAGAMENTOS_FIADO_VAZIOS
 
   const [busca, setBusca] = React.useState("")
   const [novaAberta, setNovaAberta] = React.useState(false)
@@ -119,7 +98,7 @@ export default function Home() {
 
   function abrirNovaComanda(cliente: string) {
     const comanda = criarComanda(cliente)
-    salvarComandas([...comandas, comanda])
+    atualizarEstado({ comandas: [...comandas, comanda] })
     setNovaAberta(false)
     setNome("")
     setErroNome(null)

@@ -128,56 +128,10 @@ export function interpretarProdutos(bruto: string | null): Produto[] {
   }
 }
 
-/* ------------------------------------------------------------------ */
-/* Loja externa sobre o localStorage (para useSyncExternalStore)       */
-/* ------------------------------------------------------------------ */
+/* A persistência agora é o banco local (lib/servidor/banco.ts);
+   interpretarProdutos acima só é usado na migração dos dados antigos
+   do navegador. */
 
-const ouvintes = new Set<() => void>()
-
-function avisar() {
-  ouvintes.forEach((ouvinte) => ouvinte())
-}
-
-export function assinarProdutos(ouvinte: () => void): () => void {
-  ouvintes.add(ouvinte)
-  const aoMudarOutraAba = (evento: StorageEvent) => {
-    if (evento.key === CHAVE_PRODUTOS) ouvinte()
-  }
-  window.addEventListener("storage", aoMudarOutraAba)
-  return () => {
-    ouvintes.delete(ouvinte)
-    window.removeEventListener("storage", aoMudarOutraAba)
-  }
-}
-
-/** Snapshot bruto; no servidor é `null` (a tela mostra o estado inicial). */
-export function lerProdutosBruto(): string | null {
-  try {
-    return window.localStorage.getItem(CHAVE_PRODUTOS)
-  } catch {
-    return null
-  }
-}
-
-export function lerProdutosServidor(): string | null {
-  return null
-}
-
-export function salvarProdutos(produtos: Produto[]) {
-  try {
-    window.localStorage.setItem(CHAVE_PRODUTOS, JSON.stringify(produtos))
-  } catch {
-    // Aparelho sem espaço/permissão: a lista continua na tela nesta sessão.
-  }
-  avisar()
-}
-
-/** Na primeira abertura, grava os itens de exemplo uma única vez. */
-export function semearSePreciso() {
-  if (lerProdutosBruto() === null) {
-    salvarProdutos(PRODUTOS_INICIAIS)
-  }
-}
 
 export function novoId(): string {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) {

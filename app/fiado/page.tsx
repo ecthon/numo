@@ -24,28 +24,21 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import {
-  assinarComandas,
   formatarHorario,
-  interpretarComandas,
-  lerComandasBruto,
-  lerComandasServidor,
   rotuloPagamentos,
   totalComanda,
   type PagamentoRecebido,
 } from "@/lib/comandas"
 import {
   agruparFiado,
-  assinarFiado,
   buscarClientesFiado,
   criarPagamentoFiado,
   formatarData,
-  interpretarPagamentosFiado,
-  lerFiadoBruto,
-  lerFiadoServidor,
-  salvarPagamentosFiado,
   validarPagamentoFiado,
   type ClienteFiado,
 } from "@/lib/fiado"
+import { atualizarEstado, useDados } from "@/lib/dados-cliente"
+import { COMANDAS_VAZIAS, PAGAMENTOS_FIADO_VAZIOS } from "@/lib/estado"
 import { campoParaCentavos, formatarPreco, precoParaCampo } from "@/lib/produtos"
 
 function resumoItens(cliente: ClienteFiado, indice: number): string {
@@ -57,24 +50,9 @@ function resumoItens(cliente: ClienteFiado, indice: number): string {
 }
 
 export default function Fiado() {
-  const brutoComandas = React.useSyncExternalStore(
-    assinarComandas,
-    lerComandasBruto,
-    lerComandasServidor
-  )
-  const brutoFiado = React.useSyncExternalStore(
-    assinarFiado,
-    lerFiadoBruto,
-    lerFiadoServidor
-  )
-  const comandas = React.useMemo(
-    () => interpretarComandas(brutoComandas),
-    [brutoComandas]
-  )
-  const pagamentos = React.useMemo(
-    () => interpretarPagamentosFiado(brutoFiado),
-    [brutoFiado]
-  )
+  const { estado } = useDados()
+  const comandas = estado?.comandas ?? COMANDAS_VAZIAS
+  const pagamentos = estado?.pagamentosFiado ?? PAGAMENTOS_FIADO_VAZIOS
 
   const [busca, setBusca] = React.useState("")
   const [selecionado, setSelecionado] = React.useState<string | null>(null)
@@ -135,14 +113,14 @@ export default function Fiado() {
       setErroValor(erro)
       return
     }
-    salvarPagamentosFiado([
+    atualizarEstado({ pagamentosFiado: [
       ...pagamentos,
       criarPagamentoFiado(
         cliente.nome,
         pagamento.pagamentos,
         pagamento.entregueDinheiroCentavos
       ),
-    ])
+    ] })
     if (valorCentavos >= cliente.saldoCentavos) {
       // Quitou: sai da lista de devedores e o diálogo fecha.
       fecharDialogo()
