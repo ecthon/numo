@@ -1,4 +1,5 @@
-import { semAcento, totalComanda, type Comanda } from "./comandas"
+import { totalComanda, type Comanda } from "./comandas"
+import { semAcento } from "./texto"
 import {
   interpretarPagamentoSalvo,
   montarPagamentoRecebido,
@@ -203,17 +204,6 @@ export function criarPagamentoFiado(
     trocoCentavos: recebido.trocoCentavos,
     pagoEm: agora.toISOString(),
   }
-}
-
-const formatoData = new Intl.DateTimeFormat("pt-BR", {
-  day: "2-digit",
-  month: "2-digit",
-  year: "numeric",
-})
-
-/** "22/12/2026" */
-export function formatarData(iso: string): string {
-  return formatoData.format(new Date(iso))
 }
 
 /* ------------------------------------------------------------------ */

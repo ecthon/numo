@@ -10,6 +10,12 @@ import {
   Search01Icon,
 } from "@hugeicons/core-free-icons"
 
+import { CampoBusca } from "@/components/campo-busca"
+import { EstadoVazio } from "@/components/estado-vazio"
+import {
+  FiltroCategorias,
+  type FiltroCategoria,
+} from "@/components/filtro-categorias"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -41,19 +47,20 @@ import {
 } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import {
-  CATEGORIAS,
   campoParaCentavos,
   formatarPreco,
-  novoId,
   precoParaCampo,
+} from "@/lib/formatacao"
+import {
+  CATEGORIAS,
+  novoId,
   type Categoria,
   type Produto,
 } from "@/lib/produtos"
+import { semAcento } from "@/lib/texto"
 import { atualizarEstado, useDados } from "@/lib/dados-cliente"
 import { PRODUTOS_VAZIOS } from "@/lib/estado"
 import { cn } from "@/lib/utils"
-
-type FiltroCategoria = Categoria | "Todas"
 
 interface Formulario {
   nome: string
@@ -67,13 +74,6 @@ const FORMULARIO_VAZIO: Formulario = {
   preco: "",
   categoria: "Refeição",
   ativo: true,
-}
-
-function semAcento(texto: string): string {
-  return texto
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
 }
 
 export default function ProdutosPage() {
@@ -202,69 +202,39 @@ export default function ProdutosPage() {
         </Button>
       </div>
 
-      <div className="relative">
-        <HugeiconsIcon
-          icon={Search01Icon}
-          size={20}
-          strokeWidth={1.8}
-          className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted-foreground"
-        />
-        <Input
-          value={busca}
-          onChange={(e) => setBusca(e.target.value)}
-          placeholder="Buscar pelo nome…"
-          aria-label="Buscar produto pelo nome"
-          className="h-11 pl-10 text-base"
-        />
-      </div>
+      <CampoBusca
+        valor={busca}
+        onMudar={setBusca}
+        placeholder="Buscar pelo nome…"
+        ariaLabel="Buscar produto pelo nome"
+      />
 
-      <div
-        className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1"
-        role="group"
-        aria-label="Filtrar por categoria"
-      >
-        {(["Todas", ...CATEGORIAS] as FiltroCategoria[]).map((categoria) => (
-          <Button
-            key={categoria}
-            type="button"
-            variant={filtro === categoria ? "default" : "secondary"}
-            onClick={() => setFiltro(categoria)}
-            aria-pressed={filtro === categoria}
-            className="h-11 shrink-0 rounded-full px-4 text-[15px]"
-          >
-            {categoria}
-          </Button>
-        ))}
-      </div>
+      <FiltroCategorias
+        categorias={CATEGORIAS}
+        filtro={filtro}
+        onMudar={setFiltro}
+        ariaLabel="Filtrar por categoria"
+      />
 
       {produtos.length === 0 ? (
-        <div className="flex flex-1 flex-col items-center justify-center gap-4 rounded-xl bg-muted/50 px-6 py-16 text-center">
-          <div className="flex size-14 items-center justify-center rounded-full bg-background text-muted-foreground">
-            <HugeiconsIcon icon={PackageIcon} size={28} strokeWidth={1.6} />
-          </div>
-          <div className="flex flex-col gap-1">
-            <h3 className="text-lg font-medium">Nenhum produto por aqui</h3>
-            <p className="max-w-sm text-sm text-muted-foreground">
-              Cadastre o que a cantina vende — almoço, bebidas, doces — para
-              montar as comandas depois.
-            </p>
-          </div>
+        <EstadoVazio
+          icone={PackageIcon}
+          titulo="Nenhum produto por aqui"
+          texto="Cadastre o que a cantina vende — almoço, bebidas, doces — para montar as comandas depois."
+          className="flex-1"
+        >
           <Button onClick={abrirNovo} className="h-11 px-5 text-[15px] [&_svg]:size-5">
             <HugeiconsIcon icon={Add01Icon} strokeWidth={2} />
             Cadastrar o primeiro
           </Button>
-        </div>
+        </EstadoVazio>
       ) : visiveis.length === 0 ? (
-        <div className="flex flex-1 flex-col items-center justify-center gap-4 rounded-xl bg-muted/50 px-6 py-16 text-center">
-          <div className="flex size-14 items-center justify-center rounded-full bg-background text-muted-foreground">
-            <HugeiconsIcon icon={Search01Icon} size={28} strokeWidth={1.6} />
-          </div>
-          <div className="flex flex-col gap-1">
-            <h3 className="text-lg font-medium">Nada encontrado</h3>
-            <p className="max-w-sm text-sm text-muted-foreground">
-              Nenhum produto bate com essa busca ou categoria.
-            </p>
-          </div>
+        <EstadoVazio
+          icone={Search01Icon}
+          titulo="Nada encontrado"
+          texto="Nenhum produto bate com essa busca ou categoria."
+          className="flex-1"
+        >
           <Button
             variant="secondary"
             onClick={() => {
@@ -275,7 +245,7 @@ export default function ProdutosPage() {
           >
             Limpar busca e filtro
           </Button>
-        </div>
+        </EstadoVazio>
       ) : (
         <ul className="flex flex-col gap-2">
           {visiveis.map((produto) => (

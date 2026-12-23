@@ -4,17 +4,9 @@ import {
   type PagamentoAplicado,
 } from "./pagamentos"
 import type { Produto } from "./produtos"
+import { semAcento } from "./texto"
 
 export type StatusComanda = "aberta" | "paga" | "fiado"
-
-export {
-  FORMAS_PAGAMENTO,
-  ROTULOS_PAGAMENTO,
-  rotuloPagamentos,
-  type FormaPagamento,
-  type PagamentoAplicado,
-  type PagamentoRecebido,
-} from "./pagamentos"
 
 export interface ItemComanda {
   id: string
@@ -47,13 +39,6 @@ export interface Comanda {
 }
 
 export const CHAVE_COMANDAS = "numo:comandas:v1"
-
-export function semAcento(texto: string): string {
-  return texto
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-}
 
 export function novoIdComanda(): string {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
@@ -269,15 +254,6 @@ export function nomesSugeridos(comandas: Comanda[]): string[] {
     nomes.push(comanda.cliente)
   }
   return nomes
-}
-
-const formatoHorario = new Intl.DateTimeFormat("pt-BR", {
-  hour: "2-digit",
-  minute: "2-digit",
-})
-
-export function formatarHorario(iso: string): string {
-  return formatoHorario.format(new Date(iso))
 }
 
 /* ------------------------------------------------------------------ */

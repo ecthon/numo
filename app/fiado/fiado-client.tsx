@@ -10,6 +10,9 @@ import {
   Search01Icon,
 } from "@hugeicons/core-free-icons"
 
+import { CampoBusca } from "@/components/campo-busca"
+import { Cartao } from "@/components/cartao"
+import { EstadoVazio } from "@/components/estado-vazio"
 import { SeletorPagamento } from "@/components/seletor-pagamento"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -23,23 +26,27 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import {
-  formatarHorario,
-  rotuloPagamentos,
-  totalComanda,
-  type PagamentoRecebido,
-} from "@/lib/comandas"
+import { totalComanda } from "@/lib/comandas"
 import {
   agruparFiado,
   buscarClientesFiado,
   criarPagamentoFiado,
-  formatarData,
   validarPagamentoFiado,
   type ClienteFiado,
 } from "@/lib/fiado"
+import {
+  campoParaCentavos,
+  formatarData,
+  formatarHorario,
+  formatarPreco,
+  precoParaCampo,
+} from "@/lib/formatacao"
+import {
+  rotuloPagamentos,
+  type PagamentoRecebido,
+} from "@/lib/pagamentos"
 import { atualizarEstado, useDados } from "@/lib/dados-cliente"
 import { COMANDAS_VAZIAS, PAGAMENTOS_FIADO_VAZIOS } from "@/lib/estado"
-import { campoParaCentavos, formatarPreco, precoParaCampo } from "@/lib/produtos"
 
 function resumoItens(cliente: ClienteFiado, indice: number): string {
   return cliente.comandas[indice].itens
@@ -139,9 +146,10 @@ export default function Fiado() {
         </p>
       </div>
 
-      <section
-        aria-label="Total a receber"
-        className="flex flex-col gap-1 rounded-xl bg-muted/50 px-4 py-4"
+      <Cartao
+        como="section"
+        ariaLabel="Total a receber"
+        className="flex flex-col gap-1"
       >
         <span className="flex items-center gap-2 text-sm text-muted-foreground">
           <HugeiconsIcon icon={Coins01Icon} size={18} strokeWidth={1.8} />
@@ -155,54 +163,29 @@ export default function Fiado() {
             ? "Nenhum cliente devendo."
             : `${devedores.length} ${devedores.length === 1 ? "cliente devendo" : "clientes devendo"}`}
         </span>
-      </section>
+      </Cartao>
 
       {devedores.length > 0 && (
-        <div className="relative">
-          <HugeiconsIcon
-            icon={Search01Icon}
-            size={20}
-            strokeWidth={1.8}
-            className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted-foreground"
-          />
-          <Input
-            value={busca}
-            onChange={(e) => setBusca(e.target.value)}
-            placeholder="Buscar pelo nome do cliente…"
-            aria-label="Buscar devedor pelo nome do cliente"
-            className="h-11 pl-10 text-base"
-          />
-        </div>
+        <CampoBusca
+          valor={busca}
+          onMudar={setBusca}
+          placeholder="Buscar pelo nome do cliente…"
+          ariaLabel="Buscar devedor pelo nome do cliente"
+        />
       )}
 
       {devedores.length === 0 ? (
-        <div className="flex flex-col items-center justify-center gap-4 rounded-xl bg-muted/50 px-6 py-16 text-center">
-          <div className="flex size-14 items-center justify-center rounded-full bg-background text-muted-foreground">
-            <HugeiconsIcon
-              icon={CheckmarkCircle01Icon}
-              size={28}
-              strokeWidth={1.6}
-            />
-          </div>
-          <div className="flex flex-col gap-1">
-            <h3 className="text-lg font-medium">Ninguém devendo</h3>
-            <p className="max-w-sm text-sm text-muted-foreground">
-              Quando uma comanda fechar no fiado, o cliente aparece aqui com o
-              saldo a receber.
-            </p>
-          </div>
-        </div>
+        <EstadoVazio
+          icone={CheckmarkCircle01Icon}
+          titulo="Ninguém devendo"
+          texto="Quando uma comanda fechar no fiado, o cliente aparece aqui com o saldo a receber."
+        />
       ) : visiveis.length === 0 ? (
-        <div className="flex flex-col items-center justify-center gap-4 rounded-xl bg-muted/50 px-6 py-16 text-center">
-          <div className="flex size-14 items-center justify-center rounded-full bg-background text-muted-foreground">
-            <HugeiconsIcon icon={Search01Icon} size={28} strokeWidth={1.6} />
-          </div>
-          <div className="flex flex-col gap-1">
-            <h3 className="text-lg font-medium">Nada encontrado</h3>
-            <p className="max-w-sm text-sm text-muted-foreground">
-              Nenhum devedor bate com essa busca.
-            </p>
-          </div>
+        <EstadoVazio
+          icone={Search01Icon}
+          titulo="Nada encontrado"
+          texto="Nenhum devedor bate com essa busca."
+        >
           <Button
             variant="secondary"
             onClick={() => setBusca("")}
@@ -210,7 +193,7 @@ export default function Fiado() {
           >
             Limpar busca
           </Button>
-        </div>
+        </EstadoVazio>
       ) : (
         <ul className="flex flex-col gap-2">
           {visiveis.map((devedor) => (

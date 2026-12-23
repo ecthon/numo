@@ -62,43 +62,6 @@ export const PRODUTOS_INICIAIS: Produto[] = [
   },
 ]
 
-const formatoReal = new Intl.NumberFormat("pt-BR", {
-  style: "currency",
-  currency: "BRL",
-})
-
-export function formatarPreco(precoCentavos: number): string {
-  return formatoReal.format(precoCentavos / 100)
-}
-
-/** "18,00" a partir de centavos, para preencher o campo de edição. */
-export function precoParaCampo(precoCentavos: number): string {
-  return (precoCentavos / 100).toFixed(2).replace(".", ",")
-}
-
-/**
- * Converte o texto digitado em centavos. Aceita "18", "18,5", "18,50",
- * "18.50", "1.234,56" e "R$ 18,00". Retorna null se não for um preço válido.
- */
-export function campoParaCentavos(texto: string): number | null {
-  const limpo = texto.replace(/[R$\s]/g, "")
-  if (!limpo) return null
-
-  let normalizado: string
-  if (limpo.includes(",")) {
-    // Vírgula é o decimal; pontos são separadores de milhar.
-    normalizado = limpo.replace(/\./g, "").replace(",", ".")
-  } else {
-    normalizado = limpo
-  }
-
-  if (!/^\d+(\.\d{1,2})?$/.test(normalizado)) return null
-
-  const valor = Number(normalizado)
-  if (!Number.isFinite(valor)) return null
-  return Math.round(valor * 100)
-}
-
 function ehProduto(valor: unknown): valor is Produto {
   if (typeof valor !== "object" || valor === null) return false
   const p = valor as Record<string, unknown>

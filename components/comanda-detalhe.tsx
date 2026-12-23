@@ -25,6 +25,12 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
+import { Cartao } from "@/components/cartao"
+import { EstadoVazio } from "@/components/estado-vazio"
+import {
+  FiltroCategorias,
+  type FiltroCategoria,
+} from "@/components/filtro-categorias"
 import { SeletorPagamento } from "@/components/seletor-pagamento"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -41,27 +47,23 @@ import {
   alterarQuantidade,
   cancelarComanda,
   fecharComanda,
-  formatarHorario,
   quantidadeItens,
   removerItem,
-  rotuloPagamentos,
   substituirComanda,
   totalComanda,
   type Comanda,
-  type PagamentoRecebido,
 } from "@/lib/comandas"
+import { formatarHorario, formatarPreco } from "@/lib/formatacao"
 import {
-  CATEGORIAS,
-  formatarPreco,
-  type Categoria,
-  type Produto,
-} from "@/lib/produtos"
+  rotuloPagamentos,
+  type PagamentoRecebido,
+} from "@/lib/pagamentos"
+import { CATEGORIAS, type Produto } from "@/lib/produtos"
 import { atualizarEstado, useDados } from "@/lib/dados-cliente"
 import { COMANDAS_VAZIAS, PRODUTOS_VAZIOS } from "@/lib/estado"
 import { useMontado } from "@/hooks/use-montado"
 import { cn } from "@/lib/utils"
 
-type FiltroCategoria = Categoria | "Todas"
 type ModoFechamento = "pagar" | "fiado"
 
 export function ComandaDetalhe({ id }: { id: string }) {
@@ -147,16 +149,13 @@ export function ComandaDetalhe({ id }: { id: string }) {
 
   if (!comanda) {
     return (
-      <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-center justify-center gap-4 rounded-xl bg-muted/50 px-6 py-16 text-center">
-        <div className="flex size-14 items-center justify-center rounded-full bg-background text-muted-foreground">
-          <HugeiconsIcon icon={ReceiptTextIcon} size={28} strokeWidth={1.6} />
-        </div>
-        <div className="flex flex-col gap-1">
-          <h2 className="text-lg font-medium">Comanda não encontrada</h2>
-          <p className="max-w-sm text-sm text-muted-foreground">
-            Ela pode ter sido cancelada ou aberta em outro aparelho.
-          </p>
-        </div>
+      <EstadoVazio
+        icone={ReceiptTextIcon}
+        titulo="Comanda não encontrada"
+        tituloComo="h2"
+        texto="Ela pode ter sido cancelada ou aberta em outro aparelho."
+        className="mx-auto w-full max-w-3xl flex-1"
+      >
         <Button
           nativeButton={false}
           render={<Link href="/" />}
@@ -165,7 +164,7 @@ export function ComandaDetalhe({ id }: { id: string }) {
           <HugeiconsIcon icon={ArrowLeft01Icon} strokeWidth={1.8} />
           Voltar às comandas
         </Button>
-      </div>
+      </EstadoVazio>
     )
   }
 
@@ -209,16 +208,12 @@ export function ComandaDetalhe({ id }: { id: string }) {
       {aberta && (
         <section className="flex flex-col gap-3" aria-label="Adicionar itens">
           {ativos.length === 0 ? (
-            <div className="flex flex-col items-center justify-center gap-4 rounded-xl bg-muted/50 px-6 py-10 text-center">
-              <div className="flex size-14 items-center justify-center rounded-full bg-background text-muted-foreground">
-                <HugeiconsIcon icon={PackageIcon} size={28} strokeWidth={1.6} />
-              </div>
-              <div className="flex flex-col gap-1">
-                <h3 className="text-lg font-medium">Nenhum produto ativo</h3>
-                <p className="max-w-sm text-sm text-muted-foreground">
-                  Ative ou cadastre produtos para montar a comanda.
-                </p>
-              </div>
+            <EstadoVazio
+              icone={PackageIcon}
+              titulo="Nenhum produto ativo"
+              texto="Ative ou cadastre produtos para montar a comanda."
+              className="py-10"
+            >
               <Button
                 nativeButton={false}
                 render={<Link href="/produtos" />}
@@ -226,30 +221,16 @@ export function ComandaDetalhe({ id }: { id: string }) {
               >
                 Ir para Produtos
               </Button>
-            </div>
+            </EstadoVazio>
           ) : (
             <>
               {categoriasPresentes.length > 1 && (
-                <div
-                  className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1"
-                  role="group"
-                  aria-label="Filtrar produtos por categoria"
-                >
-                  {(["Todas", ...categoriasPresentes] as FiltroCategoria[]).map(
-                    (categoria) => (
-                      <Button
-                        key={categoria}
-                        type="button"
-                        variant={filtro === categoria ? "default" : "secondary"}
-                        onClick={() => setFiltro(categoria)}
-                        aria-pressed={filtro === categoria}
-                        className="h-11 shrink-0 rounded-full px-4 text-[15px]"
-                      >
-                        {categoria}
-                      </Button>
-                    )
-                  )}
-                </div>
+                <FiltroCategorias
+                  categorias={categoriasPresentes}
+                  filtro={filtro}
+                  onMudar={setFiltro}
+                  ariaLabel="Filtrar produtos por categoria"
+                />
               )}
 
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -404,7 +385,7 @@ export function ComandaDetalhe({ id }: { id: string }) {
       )}
 
       {!aberta && (
-        <div className="flex flex-col gap-2 rounded-xl bg-muted/50 px-4 py-4">
+        <Cartao className="flex flex-col gap-2">
           <div className="flex items-center justify-between">
             <span className="text-[15px] font-medium">Total</span>
             <span className="text-xl font-semibold tabular-nums">
@@ -434,7 +415,7 @@ export function ComandaDetalhe({ id }: { id: string }) {
               )}
             </div>
           )}
-        </div>
+        </Cartao>
       )}
 
       <Dialog open={fecharAberto} onOpenChange={setFecharAberto}>

@@ -11,6 +11,8 @@ import {
   Search01Icon,
 } from "@hugeicons/core-free-icons"
 
+import { CampoBusca } from "@/components/campo-busca"
+import { EstadoVazio } from "@/components/estado-vazio"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -29,18 +31,17 @@ import {
   comandasAbertas,
   criarComanda,
   fechadasHoje,
-  formatarHorario,
   nomesSugeridos,
   quantidadeItens,
-  rotuloPagamentos,
-  semAcento,
   totalComanda,
 } from "@/lib/comandas"
+import { formatarHorario, formatarPreco } from "@/lib/formatacao"
+import { rotuloPagamentos } from "@/lib/pagamentos"
+import { semAcento } from "@/lib/texto"
 import { chaveDiaLocal } from "@/lib/caixa"
 import { atualizarEstado, useDados } from "@/lib/dados-cliente"
 import { COMANDAS_VAZIAS, PAGAMENTOS_FIADO_VAZIOS } from "@/lib/estado"
 import { useMontado } from "@/hooks/use-montado"
-import { formatarPreco } from "@/lib/produtos"
 
 export default function Home() {
   const router = useRouter()
@@ -150,35 +151,20 @@ export default function Home() {
       </div>
 
       {abertas.length > 0 && (
-        <div className="relative">
-          <HugeiconsIcon
-            icon={Search01Icon}
-            size={20}
-            strokeWidth={1.8}
-            className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted-foreground"
-          />
-          <Input
-            value={busca}
-            onChange={(e) => setBusca(e.target.value)}
-            placeholder="Buscar pelo nome do cliente…"
-            aria-label="Buscar comanda pelo nome do cliente"
-            className="h-11 pl-10 text-base"
-          />
-        </div>
+        <CampoBusca
+          valor={busca}
+          onMudar={setBusca}
+          placeholder="Buscar pelo nome do cliente…"
+          ariaLabel="Buscar comanda pelo nome do cliente"
+        />
       )}
 
       {abertas.length === 0 ? (
-        <div className="flex flex-col items-center justify-center gap-4 rounded-xl bg-muted/50 px-6 py-16 text-center">
-          <div className="flex size-14 items-center justify-center rounded-full bg-background text-muted-foreground">
-            <HugeiconsIcon icon={ReceiptTextIcon} size={28} strokeWidth={1.6} />
-          </div>
-          <div className="flex flex-col gap-1">
-            <h3 className="text-lg font-medium">Nenhuma comanda aberta</h3>
-            <p className="max-w-sm text-sm text-muted-foreground">
-              Quando um cliente pedir, abra a comanda dele pelo nome e vá
-              tocando nos itens.
-            </p>
-          </div>
+        <EstadoVazio
+          icone={ReceiptTextIcon}
+          titulo="Nenhuma comanda aberta"
+          texto="Quando um cliente pedir, abra a comanda dele pelo nome e vá tocando nos itens."
+        >
           <Button
             onClick={() => setNovaAberta(true)}
             className="h-11 px-5 text-[15px] [&_svg]:size-5"
@@ -186,18 +172,13 @@ export default function Home() {
             <HugeiconsIcon icon={Add01Icon} strokeWidth={2} />
             Nova comanda
           </Button>
-        </div>
+        </EstadoVazio>
       ) : visiveis.length === 0 ? (
-        <div className="flex flex-col items-center justify-center gap-4 rounded-xl bg-muted/50 px-6 py-16 text-center">
-          <div className="flex size-14 items-center justify-center rounded-full bg-background text-muted-foreground">
-            <HugeiconsIcon icon={Search01Icon} size={28} strokeWidth={1.6} />
-          </div>
-          <div className="flex flex-col gap-1">
-            <h3 className="text-lg font-medium">Nada encontrado</h3>
-            <p className="max-w-sm text-sm text-muted-foreground">
-              Nenhuma comanda aberta bate com essa busca.
-            </p>
-          </div>
+        <EstadoVazio
+          icone={Search01Icon}
+          titulo="Nada encontrado"
+          texto="Nenhuma comanda aberta bate com essa busca."
+        >
           <Button
             variant="secondary"
             onClick={() => setBusca("")}
@@ -205,7 +186,7 @@ export default function Home() {
           >
             Limpar busca
           </Button>
-        </div>
+        </EstadoVazio>
       ) : (
         <ul className="flex flex-col gap-2">
           {visiveis.map((comanda) => (
