@@ -42,19 +42,15 @@ import {
 import { Switch } from "@/components/ui/switch"
 import {
   CATEGORIAS,
-  assinarProdutos,
   campoParaCentavos,
   formatarPreco,
-  interpretarProdutos,
-  lerProdutosBruto,
-  lerProdutosServidor,
   novoId,
   precoParaCampo,
-  salvarProdutos,
-  semearSePreciso,
   type Categoria,
   type Produto,
 } from "@/lib/produtos"
+import { atualizarEstado, useDados } from "@/lib/dados-cliente"
+import { PRODUTOS_VAZIOS } from "@/lib/estado"
 import { cn } from "@/lib/utils"
 
 type FiltroCategoria = Categoria | "Todas"
@@ -81,17 +77,8 @@ function semAcento(texto: string): string {
 }
 
 export default function ProdutosPage() {
-  const bruto = React.useSyncExternalStore(
-    assinarProdutos,
-    lerProdutosBruto,
-    lerProdutosServidor
-  )
-  const produtos = React.useMemo(() => interpretarProdutos(bruto), [bruto])
-
-  // Primeira abertura: grava os itens de exemplo uma única vez.
-  React.useEffect(() => {
-    semearSePreciso()
-  }, [])
+  const { estado } = useDados()
+  const produtos = estado?.produtos ?? PRODUTOS_VAZIOS
 
   const [busca, setBusca] = React.useState("")
   const [filtro, setFiltro] = React.useState<FiltroCategoria>("Todas")
@@ -154,37 +141,47 @@ export default function ProdutosPage() {
     if (novosErros.nome || novosErros.preco || precoCentavos === null) return
 
     if (editando) {
-      salvarProdutos(
-        produtos.map((p) =>
+      atualizarEstado({
+        produtos: produtos.map((p) =>
           p.id === editando.id
-            ? { ...p, nome, precoCentavos, categoria: form.categoria, ativo: form.ativo }
+            ? {
+                ...p,
+                nome,
+                precoCentavos,
+                categoria: form.categoria,
+                ativo: form.ativo,
+              }
             : p
-        )
-      )
+        ),
+      })
     } else {
-      salvarProdutos([
-        ...produtos,
-        {
-          id: novoId(),
-          nome,
-          precoCentavos,
-          categoria: form.categoria,
-          ativo: form.ativo,
-        },
-      ])
+      atualizarEstado({
+        produtos: [
+          ...produtos,
+          {
+            id: novoId(),
+            nome,
+            precoCentavos,
+            categoria: form.categoria,
+            ativo: form.ativo,
+          },
+        ],
+      })
     }
     setFormAberto(false)
   }
 
   function alternarAtivo(produto: Produto, ativo: boolean) {
-    salvarProdutos(
-      produtos.map((p) => (p.id === produto.id ? { ...p, ativo } : p))
-    )
+    atualizarEstado({
+      produtos: produtos.map((p) => (p.id === produto.id ? { ...p, ativo } : p)),
+    })
   }
 
   function excluir() {
     if (!paraExcluir) return
-    salvarProdutos(produtos.filter((p) => p.id !== paraExcluir.id))
+    atualizarEstado({
+      produtos: produtos.filter((p) => p.id !== paraExcluir.id),
+    })
     setParaExcluir(null)
   }
 

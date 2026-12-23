@@ -1,36 +1,78 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Numo
 
-## Getting Started
+Comandas, caixa, fiado e cadastro de produtos para a cantina — feito
+para rodar **neste computador, sem internet**: uma pessoa no caixa,
+comandas pelo nome do cliente, pagamento na saída (inclusive dividido,
+com troco) ou fiado para acertar depois.
 
-First, run the development server:
+Os dados ficam num banco **SQLite local** (`dados/numo.db`), gravado
+pelo servidor que roda no próprio PC. Nada vai para a nuvem nesta
+fase; o backup automático na nuvem é a próxima etapa.
+
+## Instalar no Windows (computador da cantina)
+
+Você precisa de internet só na instalação. Depois, funciona offline.
+
+1. Instale o **Node.js 24 LTS** em <https://nodejs.org> (o Numo usa o
+   SQLite embutido do Node, por isso a versão mínima é a 24).
+2. Copie a pasta do projeto para o computador (pendrive ou
+   `git clone https://github.com/ecthon/numo.git`).
+3. Dê dois cliques em **`iniciar-numo.bat`**. Na primeira vez ele
+   instala as dependências, prepara o app (build) e abre o navegador
+   em <http://127.0.0.1:3000>. Nas próximas, só sobe o servidor e
+   abre o navegador — e se já estiver rodando, só abre o navegador.
+4. Para deixar à mão: clique com o botão direito em
+   `iniciar-numo.bat` → **Enviar para → Área de trabalho (criar
+   atalho)**. Renomeie o atalho para "Numo" se quiser.
+
+No dia a dia: clique no atalho, use o caixa, e deixe a janela preta
+do servidor aberta enquanto usar. Para encerrar, feche essa janela.
+
+> Use sempre o endereço **127.0.0.1:3000** (é o que o atalho abre).
+> Os dados antigos que estavam no navegador são migrados para o banco
+> automaticamente na primeira abertura, se o banco ainda estiver vazio.
+
+## Onde ficam os dados
+
+- Banco: **`dados/numo.db`** dentro da pasta do projeto (dá para mudar
+  com a variável de ambiente `NUMO_DB_PATH`).
+- Essa pasta **não** vai para o Git (está no `.gitignore`): atualizar o
+  código não apaga os dados.
+
+## Backup manual
+
+Em **Configurações** (rodapé do menu):
+
+- **Exportar backup** baixa um arquivo `numo-backup-AAAA-MM-DD.json`
+  com todos os dados. Guarde num pendrive de vez em quando.
+- **Importar backup** restaura um arquivo desses, substituindo os
+  dados atuais (ele pede confirmação antes). Serve para trocar de
+  computador: instale o Numo no PC novo, importe o backup e pronto.
+
+## Atualizar sem perder dados
+
+1. Exporte um backup (por segurança).
+2. Atualize o código (`git pull` ou copie a pasta nova por cima,
+   **sem apagar a pasta `dados/`**).
+3. Apague a pasta `.next` se ela existir, para o `iniciar-numo.bat`
+   preparar a versão nova na próxima abertura.
+
+## Desenvolver
+
+Requer Node.js 24 ou mais novo.
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npm run dev        # http://localhost:3000, com recarregamento automático
+npm run build      # build de produção
+npm run start:local  # servidor local em 127.0.0.1:3000 (como no .bat)
+npm run lint
+npm run teste:banco  # testes do banco local com arquivo temporário
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Para testar sem tocar nos dados reais, aponte o banco para outro
+arquivo: `NUMO_DB_PATH=/tmp/numo-teste.db npm run dev`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Inter](https://rsms.me/inter/), chosen for readability at the checkout screen.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Stack: Next.js 16, React 19, TypeScript, Tailwind 4, shadcn/ui
+(Base UI), ícones HugeIcons gratuitos, fonte Inter embutida
+(funciona sem internet) e SQLite embutido do Node (`node:sqlite`).

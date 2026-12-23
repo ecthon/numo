@@ -42,35 +42,22 @@ import { Label } from "@/components/ui/label"
 import { deslocarDia, formatarDiaExtenso, resumirCaixa } from "@/lib/caixa"
 import {
   ROTULOS_PAGAMENTO,
-  assinarComandas,
   formatarHorario,
-  interpretarComandas,
-  lerComandasBruto,
-  lerComandasServidor,
   quantidadeItens,
   rotuloPagamentos,
   type FormaPagamento,
 } from "@/lib/comandas"
 import {
-  assinarFiado,
-  interpretarPagamentosFiado,
-  lerFiadoBruto,
-  lerFiadoServidor,
-} from "@/lib/fiado"
-import {
   ROTULOS_SAIDA,
-  assinarLancamentosCaixa,
   criarLancamentoSaida,
   excluirLancamentoSaida,
-  interpretarLancamentosCaixa,
-  lerLancamentosCaixaBruto,
-  lerLancamentosCaixaServidor,
-  salvarLancamentosCaixa,
   validarSaidaCaixa,
   type LancamentoSaidaCaixa,
   type TipoSaidaCaixa,
 } from "@/lib/lancamentos-caixa"
 import { useMontado } from "@/hooks/use-montado"
+import { atualizarEstado, useDados } from "@/lib/dados-cliente"
+import { COMANDAS_VAZIAS, LANCAMENTOS_VAZIOS, PAGAMENTOS_FIADO_VAZIOS } from "@/lib/estado"
 import { campoParaCentavos, formatarPreco } from "@/lib/produtos"
 import { cn } from "@/lib/utils"
 
@@ -102,30 +89,10 @@ const FORMULARIO_SAIDA_VAZIO: FormularioSaida = {
 }
 
 export default function Caixa() {
-  const bruto = React.useSyncExternalStore(
-    assinarComandas,
-    lerComandasBruto,
-    lerComandasServidor
-  )
-  const comandas = React.useMemo(() => interpretarComandas(bruto), [bruto])
-  const brutoFiado = React.useSyncExternalStore(
-    assinarFiado,
-    lerFiadoBruto,
-    lerFiadoServidor
-  )
-  const pagamentosFiado = React.useMemo(
-    () => interpretarPagamentosFiado(brutoFiado),
-    [brutoFiado]
-  )
-  const brutoLancamentos = React.useSyncExternalStore(
-    assinarLancamentosCaixa,
-    lerLancamentosCaixaBruto,
-    lerLancamentosCaixaServidor
-  )
-  const lancamentos = React.useMemo(
-    () => interpretarLancamentosCaixa(brutoLancamentos),
-    [brutoLancamentos]
-  )
+  const { estado } = useDados()
+  const comandas = estado?.comandas ?? COMANDAS_VAZIAS
+  const pagamentosFiado = estado?.pagamentosFiado ?? PAGAMENTOS_FIADO_VAZIOS
+  const lancamentos = estado?.lancamentosCaixa ?? LANCAMENTOS_VAZIOS
 
   const [saidaAberta, setSaidaAberta] = React.useState(false)
   const [formSaida, setFormSaida] = React.useState<FormularioSaida>(
@@ -163,7 +130,7 @@ export default function Caixa() {
     if (erros.valor || erros.motivo || valorCentavos === null) return
     // Lançamento é sempre de agora: entra no caixa de hoje, mesmo se o
     // operador estiver conferindo outro dia no seletor.
-    salvarLancamentosCaixa([
+    atualizarEstado({ lancamentosCaixa: [
       ...lancamentos,
       criarLancamentoSaida(
         formSaida.tipo,
@@ -171,16 +138,16 @@ export default function Caixa() {
         formSaida.forma,
         formSaida.motivo
       ),
-    ])
+    ] })
     setSaidaAberta(false)
     setDeslocamento(0)
   }
 
   function excluirSaida() {
     if (!saidaParaExcluir) return
-    salvarLancamentosCaixa(
-      excluirLancamentoSaida(lancamentos, saidaParaExcluir.id)
-    )
+    atualizarEstado({
+      lancamentosCaixa: excluirLancamentoSaida(lancamentos, saidaParaExcluir.id),
+    })
     setSaidaParaExcluir(null)
   }
 

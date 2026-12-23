@@ -39,17 +39,12 @@ import {
 import {
   adicionarItem,
   alterarQuantidade,
-  assinarComandas,
   cancelarComanda,
   fecharComanda,
   formatarHorario,
-  interpretarComandas,
-  lerComandasBruto,
-  lerComandasServidor,
   quantidadeItens,
   removerItem,
   rotuloPagamentos,
-  salvarComandas,
   substituirComanda,
   totalComanda,
   type Comanda,
@@ -57,15 +52,12 @@ import {
 } from "@/lib/comandas"
 import {
   CATEGORIAS,
-  assinarProdutos,
   formatarPreco,
-  interpretarProdutos,
-  lerProdutosBruto,
-  lerProdutosServidor,
-  semearSePreciso,
   type Categoria,
   type Produto,
 } from "@/lib/produtos"
+import { atualizarEstado, useDados } from "@/lib/dados-cliente"
+import { COMANDAS_VAZIAS, PRODUTOS_VAZIOS } from "@/lib/estado"
 import { useMontado } from "@/hooks/use-montado"
 import { cn } from "@/lib/utils"
 
@@ -76,30 +68,10 @@ export function ComandaDetalhe({ id }: { id: string }) {
   const router = useRouter()
   const montado = useMontado()
 
-  const brutoComandas = React.useSyncExternalStore(
-    assinarComandas,
-    lerComandasBruto,
-    lerComandasServidor
-  )
-  const comandas = React.useMemo(
-    () => interpretarComandas(brutoComandas),
-    [brutoComandas]
-  )
+  const { estado } = useDados()
+  const comandas = estado?.comandas ?? COMANDAS_VAZIAS
   const comanda = comandas.find((c) => c.id === id)
-
-  const brutoProdutos = React.useSyncExternalStore(
-    assinarProdutos,
-    lerProdutosBruto,
-    lerProdutosServidor
-  )
-  const produtos = React.useMemo(
-    () => interpretarProdutos(brutoProdutos),
-    [brutoProdutos]
-  )
-
-  React.useEffect(() => {
-    semearSePreciso()
-  }, [])
+  const produtos = estado?.produtos ?? PRODUTOS_VAZIOS
 
   const [filtro, setFiltro] = React.useState<FiltroCategoria>("Todas")
   const [fecharAberto, setFecharAberto] = React.useState(false)
@@ -131,7 +103,7 @@ export function ComandaDetalhe({ id }: { id: string }) {
       : ativos.filter((p) => p.categoria === filtro)
 
   function atualizar(atualizada: Comanda) {
-    salvarComandas(substituirComanda(comandas, atualizada))
+    atualizarEstado({ comandas: substituirComanda(comandas, atualizada) })
   }
 
   function tocarProduto(produto: Produto) {
@@ -160,7 +132,7 @@ export function ComandaDetalhe({ id }: { id: string }) {
   }
 
   function confirmarCancelamento() {
-    salvarComandas(cancelarComanda(comandas, id))
+    atualizarEstado({ comandas: cancelarComanda(comandas, id) })
     setCancelarAberto(false)
     router.push("/")
   }

@@ -217,7 +217,7 @@ export function formatarData(iso: string): string {
 }
 
 /* ------------------------------------------------------------------ */
-/* Persistência local (mesmo padrão de lib/comandas.ts)                */
+/* Leitura dos dados antigos do navegador (só para a migração)       */
 /* ------------------------------------------------------------------ */
 
 /**
@@ -269,42 +269,3 @@ export function interpretarPagamentosFiado(
   }
 }
 
-const ouvintes = new Set<() => void>()
-
-function avisar() {
-  ouvintes.forEach((ouvinte) => ouvinte())
-}
-
-export function assinarFiado(ouvinte: () => void): () => void {
-  ouvintes.add(ouvinte)
-  const aoMudarOutraAba = (evento: StorageEvent) => {
-    if (evento.key === CHAVE_FIADO) ouvinte()
-  }
-  window.addEventListener("storage", aoMudarOutraAba)
-  return () => {
-    ouvintes.delete(ouvinte)
-    window.removeEventListener("storage", aoMudarOutraAba)
-  }
-}
-
-/** Snapshot bruto; no servidor é `null` (a tela mostra o estado inicial). */
-export function lerFiadoBruto(): string | null {
-  try {
-    return window.localStorage.getItem(CHAVE_FIADO)
-  } catch {
-    return null
-  }
-}
-
-export function lerFiadoServidor(): string | null {
-  return null
-}
-
-export function salvarPagamentosFiado(pagamentos: PagamentoFiado[]) {
-  try {
-    window.localStorage.setItem(CHAVE_FIADO, JSON.stringify(pagamentos))
-  } catch {
-    // Aparelho sem espaço/permissão: a lista continua na tela nesta sessão.
-  }
-  avisar()
-}

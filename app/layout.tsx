@@ -4,6 +4,7 @@ import { Inter } from "next/font/google";
 import "./globals.css";
 
 import { AppHeader } from "@/components/app-header";
+import { ProvedorDados } from "@/components/provedor-dados";
 import { AppSidebar } from "@/components/app-sidebar";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -48,7 +49,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               >
                 <AppHeader />
               </Suspense>
-              <main className="flex flex-1 flex-col p-4 sm:p-6">{children}</main>
+              <main className="flex flex-1 flex-col p-4 sm:p-6">
+                <ProvedorDados>{children}</ProvedorDados>
+              </main>
             </SidebarInset>
           </SidebarProvider>
         </TooltipProvider>
