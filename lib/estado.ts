@@ -1,4 +1,5 @@
 import type { Comanda, ItemComanda } from "./comandas"
+import { ehChaveDiaValida, type FundoCaixa } from "./fundos-caixa"
 import type { PagamentoFiado } from "./fiado"
 import type { LancamentoSaidaCaixa } from "./lancamentos-caixa"
 import {
@@ -12,8 +13,8 @@ import {
 import { CATEGORIAS, PRODUTOS_INICIAIS, type Produto } from "./produtos"
 
 /**
- * Estado completo do Numo — as quatro coleções que antes viviam no
- * localStorage e agora vivem no banco SQLite local (Fase 1).
+ * Estado completo do Numo — as coleções que vivem no banco SQLite
+ * local (Fase 1; o fundo de troco entrou depois, já no banco).
  * É também o conteúdo do arquivo de backup exportável, base do
  * backup na nuvem da Fase 2.
  */
@@ -22,6 +23,7 @@ export interface EstadoNumo {
   comandas: Comanda[]
   pagamentosFiado: PagamentoFiado[]
   lancamentosCaixa: LancamentoSaidaCaixa[]
+  fundosCaixa: FundoCaixa[]
 }
 
 /** Listas vazias estáveis (referência constante para as telas). */
@@ -29,12 +31,14 @@ export const PRODUTOS_VAZIOS: Produto[] = []
 export const COMANDAS_VAZIAS: Comanda[] = []
 export const PAGAMENTOS_FIADO_VAZIOS: PagamentoFiado[] = []
 export const LANCAMENTOS_VAZIOS: LancamentoSaidaCaixa[] = []
+export const FUNDOS_VAZIOS: FundoCaixa[] = []
 
 export const ESTADO_VAZIO: EstadoNumo = {
   produtos: [],
   comandas: [],
   pagamentosFiado: [],
   lancamentosCaixa: [],
+  fundosCaixa: [],
 }
 
 /** Alguma coleção tem registro? (Estado totalmente vazio não migra.) */
@@ -43,7 +47,8 @@ export function temConteudo(estado: EstadoNumo): boolean {
     estado.produtos.length > 0 ||
     estado.comandas.length > 0 ||
     estado.pagamentosFiado.length > 0 ||
-    estado.lancamentosCaixa.length > 0
+    estado.lancamentosCaixa.length > 0 ||
+    estado.fundosCaixa.length > 0
   )
 }
 
@@ -62,6 +67,7 @@ export function ehEstadoSomenteSeed(estado: EstadoNumo): boolean {
     estado.comandas.length > 0 ||
     estado.pagamentosFiado.length > 0 ||
     estado.lancamentosCaixa.length > 0 ||
+    estado.fundosCaixa.length > 0 ||
     estado.produtos.length !== PRODUTOS_INICIAIS.length
   ) {
     return false
@@ -79,7 +85,12 @@ export function ehEstadoSomenteSeed(estado: EstadoNumo): boolean {
 }
 
 export const FORMATO_BACKUP = "numo-backup"
-export const VERSAO_BACKUP = 1
+/**
+ * Versão atual do backup. A v2 incluiu os fundos de troco; backup v1
+ * (sem fundos) continua importável, com fundos vazios.
+ */
+export const VERSAO_BACKUP = 2
+const VERSOES_BACKUP_SUPORTADAS = [1, VERSAO_BACKUP]
 
 export interface BackupNumo {
   formato: typeof FORMATO_BACKUP
@@ -312,6 +323,38 @@ function validarLancamentosCaixa(
   return idsUnicos(lancamentos) ? lancamentos : null
 }
 
+function validarFundosCaixa(valor: unknown): FundoCaixa[] | null {
+  // Backup antigo (v1) e estado sem a coleção: fundos vazios.
+  if (valor === undefined) return []
+  if (!Array.isArray(valor)) return null
+  const fundos: FundoCaixa[] = []
+  for (const bruto of valor) {
+    if (!ehObjeto(bruto)) return null
+    if (
+      !ehChaveDiaValida(bruto.dia) ||
+      typeof bruto.valorCentavos !== "number" ||
+      !Number.isInteger(bruto.valorCentavos) ||
+      bruto.valorCentavos < 0 ||
+      !dataValida(bruto.lancadoEm) ||
+      (bruto.corrigidoEm !== null &&
+        bruto.corrigidoEm !== undefined &&
+        !dataValida(bruto.corrigidoEm))
+    ) {
+      return null
+    }
+    fundos.push({
+      dia: bruto.dia,
+      valorCentavos: bruto.valorCentavos,
+      lancadoEm: bruto.lancadoEm,
+      corrigidoEm: (bruto.corrigidoEm as string | null | undefined) ?? null,
+    })
+  }
+  // Um fundo por dia, sem exceção.
+  const dias = fundos.map((fundo) => fundo.dia)
+  if (new Set(dias).size !== dias.length) return null
+  return fundos.sort((a, b) => a.dia.localeCompare(b.dia))
+}
+
 /**
  * Validação estrita do estado completo. Diferente da leitura antiga do
  * localStorage (que descartava registro inválido em silêncio), aqui
@@ -338,9 +381,19 @@ export function validarEstado(valor: unknown): ResultadoValidacao {
   if (lancamentosCaixa === null) {
     return { ok: false, erro: "A lista de saídas do caixa está inválida." }
   }
+  const fundosCaixa = validarFundosCaixa(valor.fundosCaixa)
+  if (fundosCaixa === null) {
+    return { ok: false, erro: "A lista de fundos de troco está inválida." }
+  }
   return {
     ok: true,
-    estado: { produtos, comandas, pagamentosFiado, lancamentosCaixa },
+    estado: {
+      produtos,
+      comandas,
+      pagamentosFiado,
+      lancamentosCaixa,
+      fundosCaixa,
+    },
   }
 }
 
@@ -352,7 +405,10 @@ export function validarBackup(valor: unknown): ResultadoValidacao {
       erro: "Este arquivo não é um backup do Numo.",
     }
   }
-  if (valor.versao !== VERSAO_BACKUP) {
+  if (
+    typeof valor.versao !== "number" ||
+    !VERSOES_BACKUP_SUPORTADAS.includes(valor.versao)
+  ) {
     return {
       ok: false,
       erro: `Versão de backup não suportada (${String(valor.versao)}). Atualize o Numo e tente de novo.`,
@@ -373,6 +429,7 @@ export function estadoTemDados(estado: EstadoNumo): boolean {
     estado.produtos.length > 0 ||
     estado.comandas.length > 0 ||
     estado.pagamentosFiado.length > 0 ||
-    estado.lancamentosCaixa.length > 0
+    estado.lancamentosCaixa.length > 0 ||
+    estado.fundosCaixa.length > 0
   )
 }

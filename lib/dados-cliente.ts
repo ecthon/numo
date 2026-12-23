@@ -144,6 +144,8 @@ function lerDadosAntigos(): EstadoNumo | null {
       comandas: interpretarComandas(brutoComandas),
       pagamentosFiado: interpretarPagamentosFiado(brutoFiado),
       lancamentosCaixa: interpretarLancamentosCaixa(brutoLancamentos),
+      // Fundo de troco nunca existiu no navegador: nasce vazio.
+      fundosCaixa: [],
     }
   } catch {
     return null

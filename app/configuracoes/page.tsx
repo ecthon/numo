@@ -97,6 +97,7 @@ export default function Configuracoes() {
         `${estado.comandas.length} comandas`,
         `${estado.pagamentosFiado.length} pagamentos de fiado`,
         `${estado.lancamentosCaixa.length} saídas do caixa`,
+        `${estado.fundosCaixa.length} fundos de troco`,
       ].join(" · ")
     : null
 
@@ -205,7 +206,7 @@ export default function Configuracoes() {
             <AlertDialogDescription>
               O arquivo {arquivoPendente?.nome} vai{" "}
               <strong>substituir todos os dados atuais</strong> (produtos,
-              comandas, fiado e saídas do caixa). Se quiser guardar o estado
+              comandas, fiado, saídas e fundos de troco). Se quiser guardar o estado
               de agora, exporte um backup antes.
             </AlertDialogDescription>
           </AlertDialogHeader>
