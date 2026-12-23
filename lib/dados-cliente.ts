@@ -3,7 +3,12 @@
 import * as React from "react"
 
 import { CHAVE_COMANDAS, interpretarComandas } from "./comandas"
-import { ESTADO_VAZIO, type EstadoNumo } from "./estado"
+import {
+  ehEstadoSomenteSeed,
+  ESTADO_VAZIO,
+  temConteudo,
+  type EstadoNumo,
+} from "./estado"
 import { CHAVE_FIADO, interpretarPagamentosFiado } from "./fiado"
 import {
   CHAVE_LANCAMENTOS_CAIXA,
@@ -162,19 +167,36 @@ export async function carregarDados(): Promise<void> {
   publicar({ status: instantaneo.estado ? "pronto" : "carregando", erro: null })
   try {
     const resposta = await pedir<RespostaEstado>("/api/estado")
-    if (resposta.meta.inicializado) {
-      aplicarConfirmado(resposta)
-      return
-    }
-    // Banco vazio: migra o que houver no navegador, ou semeia.
+    // Dados antigos reais neste endereço do navegador? (Chave antiga
+    // vazia ou só com o seed de exemplo não conta como dado real.)
     const antigos = lerDadosAntigos()
+    const antigosReais =
+      antigos && temConteudo(antigos) && !ehEstadoSomenteSeed(antigos)
+        ? antigos
+        : null
+    if (resposta.meta.inicializado) {
+      // Rede de segurança: o banco nasceu só do seed (ex.: primeira
+      // abertura por 127.0.0.1, sem os dados antigos que estão em
+      // localhost) e agora aparecem dados antigos reais. A migração
+      // substitui o seed; o servidor confere isso de novo e recusa
+      // qualquer banco com dado real.
+      const bancoSoSeed =
+        resposta.meta.origem === "seed" &&
+        ehEstadoSomenteSeed(resposta.estado)
+      if (!bancoSoSeed || !antigosReais) {
+        aplicarConfirmado(resposta)
+        return
+      }
+    }
+    // Banco vazio (ou só seed, acima): migra o que houver no
+    // navegador, ou semeia os produtos de exemplo.
     const inicial: RespostaEstado = await pedir<RespostaEstado>(
       "/api/estado/inicializar",
       {
         method: "POST",
         body: JSON.stringify(
-          antigos
-            ? { estado: antigos, origem: "migracao" }
+          antigosReais
+            ? { estado: antigosReais, origem: "migracao" }
             : {
                 estado: { ...ESTADO_VAZIO, produtos: PRODUTOS_INICIAIS },
                 origem: "seed",
@@ -182,9 +204,18 @@ export async function carregarDados(): Promise<void> {
         ),
       }
     ).catch(async (erro: unknown) => {
-      // Outra aba inicializou primeiro: lê o que ela gravou.
+      // Outra aba inicializou/migrou primeiro: lê o que ela gravou.
+      // Se o banco continua só seed, não foi corrida — é erro de
+      // verdade na migração, e ele precisa aparecer.
       const atual = await pedir<RespostaEstado>("/api/estado")
-      if (atual.meta.inicializado) return atual
+      const corridaResolvida =
+        atual.meta.inicializado &&
+        (!antigosReais ||
+          !(
+            atual.meta.origem === "seed" &&
+            ehEstadoSomenteSeed(atual.estado)
+          ))
+      if (corridaResolvida) return atual
       throw erro
     })
     aplicarConfirmado(inicial)

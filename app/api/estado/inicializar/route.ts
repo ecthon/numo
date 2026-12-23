@@ -5,8 +5,11 @@ import {
 
 /**
  * Primeira gravação do banco local: migração dos dados que estavam no
- * navegador ou seed dos produtos de exemplo. Se o banco já tiver
- * dados, responde 409 e não sobrescreve nada.
+ * navegador ou seed dos produtos de exemplo. Banco com dados responde
+ * 409 e não sobrescreve nada — exceção única: banco só com o seed de
+ * exemplo intocado ainda aceita a migração dos dados antigos reais
+ * (rede de segurança para a primeira abertura ter sido por outro
+ * endereço, ex.: 127.0.0.1 em vez de localhost).
  */
 export async function POST(request: Request) {
   try {

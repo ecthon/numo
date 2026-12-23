@@ -19,7 +19,7 @@ Você precisa de internet só na instalação. Depois, funciona offline.
    `git clone https://github.com/ecthon/numo.git`).
 3. Dê dois cliques em **`iniciar-numo.bat`**. Na primeira vez ele
    instala as dependências, prepara o app (build) e abre o navegador
-   em <http://127.0.0.1:3000>. Nas próximas, só sobe o servidor e
+   em <http://localhost:3000>. Nas próximas, só sobe o servidor e
    abre o navegador — e se já estiver rodando, só abre o navegador.
 4. Para deixar à mão: clique com o botão direito em
    `iniciar-numo.bat` → **Enviar para → Área de trabalho (criar
@@ -28,9 +28,15 @@ Você precisa de internet só na instalação. Depois, funciona offline.
 No dia a dia: clique no atalho, use o caixa, e deixe a janela preta
 do servidor aberta enquanto usar. Para encerrar, feche essa janela.
 
-> Use sempre o endereço **127.0.0.1:3000** (é o que o atalho abre).
+> Use sempre o endereço **localhost:3000** (é o que o atalho abre, e
+> o mesmo dos testes com `npm run dev`). Para o navegador,
+> `127.0.0.1:3000` é outro endereço, com outros dados antigos.
 > Os dados antigos que estavam no navegador são migrados para o banco
-> automaticamente na primeira abertura, se o banco ainda estiver vazio.
+> automaticamente na primeira abertura. E se a primeira abertura tiver
+> sido pelo endereço errado — banco só com os produtos de exemplo,
+> sem nenhum uso —, a migração ainda acontece ao abrir pelo
+> `localhost:3000`, substituindo só o exemplo. Banco com qualquer
+> dado real nunca é sobrescrito pela migração.
 
 ## Onde ficam os dados
 
@@ -65,7 +71,7 @@ Requer Node.js 24 ou mais novo.
 npm install
 npm run dev        # http://localhost:3000, com recarregamento automático
 npm run build      # build de produção
-npm run start:local  # servidor local em 127.0.0.1:3000 (como no .bat)
+npm run start:local  # servidor só neste PC (127.0.0.1:3000); abra localhost:3000
 npm run lint
 npm run teste:banco  # testes do banco local com arquivo temporário
 ```

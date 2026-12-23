@@ -9,7 +9,7 @@ import {
   validarPagamentoRecebido,
   type PagamentoAplicado,
 } from "./pagamentos"
-import { CATEGORIAS, type Produto } from "./produtos"
+import { CATEGORIAS, PRODUTOS_INICIAIS, type Produto } from "./produtos"
 
 /**
  * Estado completo do Numo — as quatro coleções que antes viviam no
@@ -35,6 +35,47 @@ export const ESTADO_VAZIO: EstadoNumo = {
   comandas: [],
   pagamentosFiado: [],
   lancamentosCaixa: [],
+}
+
+/** Alguma coleção tem registro? (Estado totalmente vazio não migra.) */
+export function temConteudo(estado: EstadoNumo): boolean {
+  return (
+    estado.produtos.length > 0 ||
+    estado.comandas.length > 0 ||
+    estado.pagamentosFiado.length > 0 ||
+    estado.lancamentosCaixa.length > 0
+  )
+}
+
+/**
+ * O estado é só o seed de exemplo, intocado? Só os 5 produtos
+ * semeados, exatamente como nasceram, e nenhuma comanda, pagamento
+ * de fiado ou lançamento. É a rede de segurança da migração: banco
+ * assim ainda pode receber os dados antigos do navegador (ex.: a
+ * primeira abertura foi por 127.0.0.1, origem diferente de
+ * localhost, e semeou antes de ver os dados reais). Qualquer
+ * diferença — preço editado, produto a mais ou a menos, qualquer
+ * registro — já é dado real e não é substituído.
+ */
+export function ehEstadoSomenteSeed(estado: EstadoNumo): boolean {
+  if (
+    estado.comandas.length > 0 ||
+    estado.pagamentosFiado.length > 0 ||
+    estado.lancamentosCaixa.length > 0 ||
+    estado.produtos.length !== PRODUTOS_INICIAIS.length
+  ) {
+    return false
+  }
+  return estado.produtos.every((produto, indice) => {
+    const seed = PRODUTOS_INICIAIS[indice]
+    return (
+      produto.id === seed.id &&
+      produto.nome === seed.nome &&
+      produto.precoCentavos === seed.precoCentavos &&
+      produto.categoria === seed.categoria &&
+      produto.ativo === seed.ativo
+    )
+  })
 }
 
 export const FORMATO_BACKUP = "numo-backup"

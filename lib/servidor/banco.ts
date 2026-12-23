@@ -3,7 +3,9 @@ import { dirname, resolve } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 
 import {
+  ehEstadoSomenteSeed,
   ESTADO_VAZIO,
+  temConteudo,
   validarEstado,
   type EstadoNumo,
 } from "../estado"
@@ -365,7 +367,14 @@ export function obterEstado(): EstadoComMeta {
 
 /**
  * Primeira gravação do banco: migração do navegador ou seed.
- * Se o banco já foi inicializado, recusa — nunca sobrescreve dados.
+ * Banco já inicializado recusa — com uma única exceção, a rede de
+ * segurança da migração: se o banco nasceu só do seed de exemplo
+ * (origem 'seed', os 5 produtos intocados e nenhum outro registro)
+ * e chegam dados antigos reais do navegador, a migração substitui
+ * o seed. Isso cobre abrir primeiro por um endereço sem os dados
+ * antigos (127.0.0.1 em vez de localhost, por exemplo) e só depois
+ * pelo endereço onde eles estão. Banco com qualquer dado real —
+ * inclusive preço de produto editado — nunca é sobrescrito.
  */
 export function inicializarBanco(
   valor: unknown,
@@ -375,7 +384,20 @@ export function inicializarBanco(
   const db = abrirBanco()
   return emTransacao(db, () => {
     const meta = lerMeta(db)
-    if (meta.inicializado) throw new BancoJaInicializadoError()
+    if (meta.inicializado) {
+      const podeSubstituirSeed =
+        origem === "migracao" &&
+        meta.origem === "seed" &&
+        ehEstadoSomenteSeed(lerEstado(db)) &&
+        temConteudo(estado) &&
+        !ehEstadoSomenteSeed(estado)
+      if (!podeSubstituirSeed) throw new BancoJaInicializadoError()
+      gravarEstado(db, estado)
+      gravarMeta(db, "inicializado_em", new Date().toISOString())
+      gravarMeta(db, "origem", "migracao")
+      gravarMeta(db, "revisao", String(meta.revisao + 1))
+      return { estado: lerEstado(db), meta: lerMeta(db) }
+    }
     gravarEstado(db, estado)
     gravarMeta(db, "inicializado_em", new Date().toISOString())
     gravarMeta(db, "origem", origem)

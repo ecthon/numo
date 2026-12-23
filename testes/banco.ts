@@ -9,6 +9,7 @@ import { join } from "node:path"
 
 import { criarComanda, fecharComanda } from "../lib/comandas"
 import {
+  ehEstadoSomenteSeed,
   ESTADO_VAZIO,
   montarBackup,
   validarBackup,
@@ -222,6 +223,69 @@ try {
       BancoJaInicializadoError
     )
     assert.deepEqual(obterEstado().estado, antigos)
+  })
+
+  teste("armadilha de origem: seed-only ainda aceita a migração", () => {
+    // Primeira abertura pelo endereço sem os dados antigos (ex.:
+    // 127.0.0.1): o banco nasce só com o seed de exemplo...
+    fecharBanco()
+    process.env.NUMO_DB_PATH = join(pasta, "armadilha.db")
+    const semeado = inicializarBanco(
+      { ...ESTADO_VAZIO, produtos: PRODUTOS_INICIAIS },
+      "seed"
+    )
+    assert.equal(semeado.meta.origem, "seed")
+    assert.equal(ehEstadoSomenteSeed(semeado.estado), true)
+    // ...e ao abrir pelo endereço certo (localhost), os dados antigos
+    // reais substituem o seed em vez de a migração nunca acontecer.
+    const antigos = estadoDeExemplo()
+    const migrado = inicializarBanco(antigos, "migracao")
+    assert.equal(migrado.meta.origem, "migracao")
+    assert.equal(migrado.meta.revisao, semeado.meta.revisao + 1)
+    assert.deepEqual(migrado.estado, antigos)
+    // Depois de migrar, volta a ser intocável.
+    assert.throws(
+      () => inicializarBanco(estadoDeExemplo(), "migracao"),
+      BancoJaInicializadoError
+    )
+    assert.deepEqual(obterEstado().estado, antigos)
+  })
+
+  teste("banco com dado real recusa a migração por cima do seed", () => {
+    fecharBanco()
+    process.env.NUMO_DB_PATH = join(pasta, "real.db")
+    inicializarBanco({ ...ESTADO_VAZIO, produtos: PRODUTOS_INICIAIS }, "seed")
+    // Operador já usou o banco semeado: qualquer registro real fecha
+    // a porta da migração.
+    const emUso = estadoDeExemplo()
+    salvarEstado(emUso, 1)
+    assert.equal(ehEstadoSomenteSeed(obterEstado().estado), false)
+    assert.throws(
+      () => inicializarBanco(estadoDeExemplo(), "migracao"),
+      BancoJaInicializadoError
+    )
+    assert.deepEqual(obterEstado().estado, emUso)
+  })
+
+  teste("preço de produto editado já é dado real e recusa migração", () => {
+    fecharBanco()
+    process.env.NUMO_DB_PATH = join(pasta, "editado.db")
+    inicializarBanco({ ...ESTADO_VAZIO, produtos: PRODUTOS_INICIAIS }, "seed")
+    const editado: EstadoNumo = {
+      ...ESTADO_VAZIO,
+      produtos: PRODUTOS_INICIAIS.map((produto) =>
+        produto.id === "seed-almoco"
+          ? { ...produto, precoCentavos: 2000 }
+          : produto
+      ),
+    }
+    salvarEstado(editado, 1)
+    assert.equal(ehEstadoSomenteSeed(obterEstado().estado), false)
+    assert.throws(
+      () => inicializarBanco(estadoDeExemplo(), "migracao"),
+      BancoJaInicializadoError
+    )
+    assert.deepEqual(obterEstado().estado, editado)
   })
 
   console.log(`\n${passaram} testes do banco passaram.`)
