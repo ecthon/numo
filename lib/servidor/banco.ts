@@ -37,10 +37,14 @@ import type { Produto } from "../produtos"
  * v1: produtos, comandas, pagamentos_fiado, lancamentos_caixa.
  * v2: + fundos_caixa (fundo de troco inicial por dia).
  * v3: + ajustes_especie (adicionar/retirar notas e moedas da gaveta).
- * A migração é só criar a tabela nova se não existir — banco
- * existente com dados abre igual, sem perder nem resetar nada.
+ * v4: comanda cancelada registrada (status 'cancelada' + cancelada_em),
+ *     para o PDF das comandas do dia mostrar as canceladas à parte.
+ * A migração cria o que falta sem perder dados: tabelas novas com
+ * IF NOT EXISTS e, na v4, reconstrução da tabela de comandas
+ * copiando todas as linhas (o CHECK antigo não aceitava o status
+ * novo e CHECK não se altera com ALTER TABLE).
  */
-export const VERSAO_SCHEMA = 3
+export const VERSAO_SCHEMA = 4
 
 export interface EstadoComMeta {
   estado: EstadoNumo
@@ -66,6 +70,50 @@ export class BancoJaInicializadoError extends Error {
 function caminhoBanco(): string {
   const configurado = process.env.NUMO_DB_PATH?.trim()
   return resolve(/* turbopackIgnore: true */ configurado || "dados/numo.db")
+}
+
+/**
+ * v4: banco antigo tem comandas sem a coluna cancelada_em e com o
+ * CHECK de status sem 'cancelada'. Reconstrói a tabela copiando
+ * todas as linhas; banco novo (ou já migrado) não faz nada.
+ */
+function migrarComandasCanceladas(db: DatabaseSync) {
+  const tabela = db
+    .prepare(
+      "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'comandas'"
+    )
+    .get() as unknown as { sql: string } | undefined
+  if (!tabela || tabela.sql.includes("'cancelada'")) return
+  const colunas = db
+    .prepare("PRAGMA table_info(comandas)")
+    .all() as unknown as { name: string }[]
+  const temCanceladaEm = colunas.some((c) => c.name === "cancelada_em")
+  db.exec(`
+    BEGIN IMMEDIATE;
+    CREATE TABLE comandas_nova (
+      id TEXT PRIMARY KEY,
+      cliente TEXT NOT NULL,
+      status TEXT NOT NULL CHECK (status IN ('aberta', 'paga', 'fiado', 'cancelada')),
+      itens_json TEXT NOT NULL,
+      pagamentos_json TEXT NOT NULL,
+      entregue_dinheiro_centavos INTEGER,
+      troco_centavos INTEGER NOT NULL DEFAULT 0,
+      aberta_em TEXT NOT NULL,
+      fechada_em TEXT,
+      cancelada_em TEXT,
+      ordem INTEGER NOT NULL
+    );
+    INSERT INTO comandas_nova (id, cliente, status, itens_json,
+      pagamentos_json, entregue_dinheiro_centavos, troco_centavos,
+      aberta_em, fechada_em, cancelada_em, ordem)
+    SELECT id, cliente, status, itens_json, pagamentos_json,
+      entregue_dinheiro_centavos, troco_centavos, aberta_em, fechada_em,
+      ${temCanceladaEm ? "cancelada_em" : "NULL"}, ordem
+    FROM comandas;
+    DROP TABLE comandas;
+    ALTER TABLE comandas_nova RENAME TO comandas;
+    COMMIT;
+  `)
 }
 
 let banco: DatabaseSync | null = null
@@ -107,13 +155,14 @@ function abrirBanco(): DatabaseSync {
     CREATE TABLE IF NOT EXISTS comandas (
       id TEXT PRIMARY KEY,
       cliente TEXT NOT NULL,
-      status TEXT NOT NULL CHECK (status IN ('aberta', 'paga', 'fiado')),
+      status TEXT NOT NULL CHECK (status IN ('aberta', 'paga', 'fiado', 'cancelada')),
       itens_json TEXT NOT NULL,
       pagamentos_json TEXT NOT NULL,
       entregue_dinheiro_centavos INTEGER,
       troco_centavos INTEGER NOT NULL DEFAULT 0,
       aberta_em TEXT NOT NULL,
       fechada_em TEXT,
+      cancelada_em TEXT,
       ordem INTEGER NOT NULL
     );
     CREATE TABLE IF NOT EXISTS pagamentos_fiado (
@@ -153,6 +202,7 @@ function abrirBanco(): DatabaseSync {
       ordem INTEGER NOT NULL
     );
   `)
+  migrarComandasCanceladas(db)
   const agora = new Date().toISOString()
   const inserirMeta = db.prepare(
     "INSERT OR IGNORE INTO meta (chave, valor) VALUES (?, ?)"
@@ -227,7 +277,8 @@ function lerEstado(db: DatabaseSync): EstadoNumo {
     db
       .prepare(
         `SELECT id, cliente, status, itens_json, pagamentos_json,
-                entregue_dinheiro_centavos, troco_centavos, aberta_em, fechada_em
+                entregue_dinheiro_centavos, troco_centavos, aberta_em,
+                fechada_em, cancelada_em
          FROM comandas ORDER BY ordem`
       )
       .all() as unknown as Record<string, unknown>[]
@@ -245,6 +296,8 @@ function lerEstado(db: DatabaseSync): EstadoNumo {
       trocoCentavos: Number(linha.troco_centavos),
       abertaEm: String(linha.aberta_em),
       fechadaEm: linha.fechada_em === null ? null : String(linha.fechada_em),
+      canceladaEm:
+        linha.cancelada_em === null ? null : String(linha.cancelada_em),
     })
   )
   const pagamentosFiado = (
@@ -346,8 +399,9 @@ function gravarEstado(db: DatabaseSync, estado: EstadoNumo) {
   })
   const inserirComanda = db.prepare(
     `INSERT INTO comandas (id, cliente, status, itens_json, pagamentos_json,
-       entregue_dinheiro_centavos, troco_centavos, aberta_em, fechada_em, ordem)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+       entregue_dinheiro_centavos, troco_centavos, aberta_em, fechada_em,
+       cancelada_em, ordem)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   )
   estado.comandas.forEach((comanda, ordem) => {
     inserirComanda.run(
@@ -360,6 +414,7 @@ function gravarEstado(db: DatabaseSync, estado: EstadoNumo) {
       comanda.trocoCentavos,
       comanda.abertaEm,
       comanda.fechadaEm,
+      comanda.canceladaEm,
       ordem
     )
   })

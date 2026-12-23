@@ -153,7 +153,7 @@ export function ComandaDetalhe({ id }: { id: string }) {
         icone={ReceiptTextIcon}
         titulo="Comanda não encontrada"
         tituloComo="h2"
-        texto="Ela pode ter sido cancelada ou aberta em outro aparelho."
+        texto="Ela pode ter sido aberta em outro aparelho."
         className="mx-auto w-full max-w-3xl flex-1"
       >
         <Button
@@ -190,9 +190,13 @@ export function ComandaDetalhe({ id }: { id: string }) {
           <p className="text-sm text-muted-foreground">
             {aberta
               ? `Aberta às ${formatarHorario(comanda.abertaEm)}`
-              : comanda.fechadaEm
-                ? `Fechada às ${formatarHorario(comanda.fechadaEm)}`
-                : "Fechada"}
+              : comanda.status === "cancelada"
+                ? comanda.canceladaEm
+                  ? `Cancelada às ${formatarHorario(comanda.canceladaEm)}`
+                  : "Cancelada"
+                : comanda.fechadaEm
+                  ? `Fechada às ${formatarHorario(comanda.fechadaEm)}`
+                  : "Fechada"}
           </p>
         </div>
         {!aberta &&
@@ -200,6 +204,8 @@ export function ComandaDetalhe({ id }: { id: string }) {
             <Badge variant="secondary">
               Pago · {rotuloPagamentos(comanda.pagamentos)}
             </Badge>
+          ) : comanda.status === "cancelada" ? (
+            <Badge variant="outline">Cancelada</Badge>
           ) : (
             <Badge variant="outline">Fiado</Badge>
           ))}
@@ -510,7 +516,8 @@ export function ComandaDetalhe({ id }: { id: string }) {
             <AlertDialogDescription>
               A comanda de {comanda.cliente}
               {total > 0 ? `, com ${formatarPreco(total)} em itens,` : ""}{" "}
-              é apagada de vez e não entra no caixa nem no fiado.
+              fica registrada como cancelada (aparece no PDF do dia, à
+              parte do total) e não entra no caixa nem no fiado.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter className="gap-2">
