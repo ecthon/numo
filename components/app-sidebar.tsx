@@ -55,7 +55,7 @@ export function AppSidebar() {
                 const ativo =
                   item.href !== null &&
                   (item.href === "/"
-                    ? pathname === "/"
+                    ? pathname === "/" || pathname.startsWith("/comandas/")
                     : pathname.startsWith(item.href))
                 return (
                   <SidebarMenuItem key={item.titulo}>

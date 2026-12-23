@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
@@ -31,9 +32,24 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-full">
         <TooltipProvider>
           <SidebarProvider>
-            <AppSidebar />
+            {/* Sidebar e header leem a URL (usePathname): o Suspense deixa
+                o shell prerenderizar nas rotas dinâmicas, ex. /comandas/[id]. */}
+            <Suspense
+              fallback={
+                <div
+                  aria-hidden
+                  className="hidden w-64 shrink-0 bg-sidebar md:block"
+                />
+              }
+            >
+              <AppSidebar />
+            </Suspense>
             <SidebarInset>
-              <AppHeader />
+              <Suspense
+                fallback={<div aria-hidden className="h-14 shrink-0 border-b" />}
+              >
+                <AppHeader />
+              </Suspense>
               <main className="flex flex-1 flex-col p-4 sm:p-6">{children}</main>
             </SidebarInset>
           </SidebarProvider>
