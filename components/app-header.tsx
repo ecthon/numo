@@ -7,6 +7,7 @@ import { SidebarTrigger } from "@/components/ui/sidebar"
 
 const TITULOS: Record<string, string> = {
   "/": "Comandas",
+  "/comandas": "Comandas",
   "/produtos": "Produtos",
 }
 
