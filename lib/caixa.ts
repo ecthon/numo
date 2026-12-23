@@ -1,6 +1,7 @@
 import { totalComanda, type Comanda } from "./comandas"
 import type { FormaPagamento, PagamentoAplicado } from "./pagamentos"
 import type { PagamentoFiado } from "./fiado"
+import type { LancamentoSaidaCaixa } from "./lancamentos-caixa"
 
 export interface TotalFormaPagamento {
   quantidade: number
@@ -8,9 +9,11 @@ export interface TotalFormaPagamento {
 }
 
 /**
- * Um movimento do caixa: comanda fechada no dia ou pagamento de fiado
- * recebido no dia. O pagamento de fiado entra no caixa do dia em que
- * o cliente acertou, não no dia em que a comanda fechou.
+ * Um movimento do caixa: comanda fechada no dia, pagamento de fiado
+ * recebido no dia ou saída lançada no dia (retirada/despesa). O
+ * pagamento de fiado entra no caixa do dia em que o cliente acertou,
+ * não no dia em que a comanda fechou. A saída não diminui o Recebido:
+ * a venda aconteceu, o dinheiro só saiu depois.
  */
 export type MovimentoCaixa =
   | {
@@ -22,6 +25,12 @@ export type MovimentoCaixa =
   | {
       tipo: "pagamento-fiado"
       pagamento: PagamentoFiado
+      ocorridoEm: string
+      totalCentavos: number
+    }
+  | {
+      tipo: "saida-caixa"
+      lancamento: LancamentoSaidaCaixa
       ocorridoEm: string
       totalCentavos: number
     }
@@ -42,6 +51,21 @@ export interface ResumoCaixa {
    * entrou: é valor a receber, gerado naquele dia.
    */
   fiadoGeradoCentavos: number
+  /** Saídas do dia (retiradas + despesas); não mexem no Recebido. */
+  saidasCentavos: number
+  saidasRetiradaCentavos: number
+  saidasDespesaCentavos: number
+  /** Parte das saídas que saiu em espécie (mexe na gaveta). */
+  saidasDinheiroCentavos: number
+  quantidadeSaidas: number
+  /** Recebido menos saídas do dia. */
+  saldoDiaCentavos: number
+  /**
+   * Dinheiro aplicado recebido no dia menos saídas em dinheiro.
+   * Ainda não há fundo de troco inicial no modelo, então é o esperado
+   * do movimento do dia — pode ficar negativo se retirar antes de vender.
+   */
+  dinheiroGavetaCentavos: number
   quantidadePagas: number
   quantidadePagamentosFiado: number
   quantidadeFiado: number
@@ -80,7 +104,8 @@ function noDiaLocal(iso: string | null, chaveDia: string): boolean {
 export function movimentosDoDia(
   comandas: Comanda[],
   dia: Date,
-  pagamentosFiado: PagamentoFiado[] = []
+  pagamentosFiado: PagamentoFiado[] = [],
+  lancamentosCaixa: LancamentoSaidaCaixa[] = []
 ): MovimentoCaixa[] {
   const chaveDia = chaveDiaLocal(dia)
   const movimentos: MovimentoCaixa[] = []
@@ -105,15 +130,31 @@ export function movimentosDoDia(
     })
   }
 
+  for (const lancamento of lancamentosCaixa) {
+    if (!noDiaLocal(lancamento.criadoEm, chaveDia)) continue
+    movimentos.push({
+      tipo: "saida-caixa",
+      lancamento,
+      ocorridoEm: lancamento.criadoEm,
+      totalCentavos: lancamento.valorCentavos,
+    })
+  }
+
   return movimentos.sort((a, b) => b.ocorridoEm.localeCompare(a.ocorridoEm))
 }
 
 export function resumirCaixa(
   comandas: Comanda[],
   dia: Date,
-  pagamentosFiado: PagamentoFiado[] = []
+  pagamentosFiado: PagamentoFiado[] = [],
+  lancamentosCaixa: LancamentoSaidaCaixa[] = []
 ): ResumoCaixa {
-  const movimentos = movimentosDoDia(comandas, dia, pagamentosFiado)
+  const movimentos = movimentosDoDia(
+    comandas,
+    dia,
+    pagamentosFiado,
+    lancamentosCaixa
+  )
   const porForma: Record<FormaPagamento, TotalFormaPagamento> = {
     pix: { quantidade: 0, totalCentavos: 0 },
     cartao: { quantidade: 0, totalCentavos: 0 },
@@ -128,6 +169,11 @@ export function resumirCaixa(
   let quantidadePagamentosFiado = 0
   let quantidadeFiado = 0
   let quantidadeFechadas = 0
+  let saidasCentavos = 0
+  let saidasRetiradaCentavos = 0
+  let saidasDespesaCentavos = 0
+  let saidasDinheiroCentavos = 0
+  let quantidadeSaidas = 0
 
   function somarPorForma(pagamentos: PagamentoAplicado[]) {
     for (const pagamento of pagamentos) {
@@ -145,6 +191,21 @@ export function resumirCaixa(
       recebidoFiadoCentavos += total
       quantidadePagamentosFiado += 1
       somarPorForma(movimento.pagamento.pagamentos)
+      continue
+    }
+    if (movimento.tipo === "saida-caixa") {
+      // Saída não é venda negativa: Recebido e quebra por forma de
+      // vendas ficam intactos; ela entra só nas saídas/saldo/gaveta.
+      saidasCentavos += total
+      quantidadeSaidas += 1
+      if (movimento.lancamento.tipo === "retirada") {
+        saidasRetiradaCentavos += total
+      } else {
+        saidasDespesaCentavos += total
+      }
+      if (movimento.lancamento.forma === "dinheiro") {
+        saidasDinheiroCentavos += total
+      }
       continue
     }
     quantidadeFechadas += 1
@@ -169,6 +230,14 @@ export function resumirCaixa(
     recebidoFiadoCentavos,
     porForma,
     fiadoGeradoCentavos,
+    saidasCentavos,
+    saidasRetiradaCentavos,
+    saidasDespesaCentavos,
+    saidasDinheiroCentavos,
+    quantidadeSaidas,
+    saldoDiaCentavos: recebidoCentavos - saidasCentavos,
+    dinheiroGavetaCentavos:
+      porForma.dinheiro.totalCentavos - saidasDinheiroCentavos,
     quantidadePagas,
     quantidadePagamentosFiado,
     quantidadeFiado,
