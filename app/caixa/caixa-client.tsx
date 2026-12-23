@@ -10,10 +10,8 @@ import {
   BanknoteIcon,
   Cash01Icon,
   Coins01Icon,
-  CreditCardIcon,
   Delete02Icon,
   MinusSignIcon,
-  QrCodeIcon,
   ReceiptTextIcon,
 } from "@hugeicons/core-free-icons"
 
@@ -27,6 +25,9 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
+import { Cartao } from "@/components/cartao"
+import { EstadoVazio } from "@/components/estado-vazio"
+import { ICONES_FORMA } from "@/components/formas-pagamento"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -47,24 +48,19 @@ import {
   type AjusteEspecie,
   type TipoAjusteEspecie,
 } from "@/lib/ajustes-especie"
-import {
-  chaveDiaLocal,
-  deslocarDia,
-  formatarDiaExtenso,
-  resumirCaixa,
-} from "@/lib/caixa"
+import { chaveDiaLocal, deslocarDia, resumirCaixa } from "@/lib/caixa"
 import {
   fundoDoDia,
   lancarFundo,
   validarValorFundo,
 } from "@/lib/fundos-caixa"
+import { quantidadeItens } from "@/lib/comandas"
 import {
+  FORMAS_PAGAMENTO,
   ROTULOS_PAGAMENTO,
-  formatarHorario,
-  quantidadeItens,
   rotuloPagamentos,
   type FormaPagamento,
-} from "@/lib/comandas"
+} from "@/lib/pagamentos"
 import {
   ROTULOS_SAIDA,
   criarLancamentoSaida,
@@ -84,18 +80,14 @@ import {
 } from "@/lib/estado"
 import {
   campoParaCentavos,
+  formatarComSinal,
+  formatarDiaCurto,
+  formatarDiaExtenso,
+  formatarHorario,
   formatarPreco,
   precoParaCampo,
-} from "@/lib/produtos"
+} from "@/lib/formatacao"
 import { cn } from "@/lib/utils"
-
-const ICONES_FORMA: Record<FormaPagamento, typeof QrCodeIcon> = {
-  pix: QrCodeIcon,
-  cartao: CreditCardIcon,
-  dinheiro: BanknoteIcon,
-}
-
-const FORMAS: FormaPagamento[] = ["pix", "cartao", "dinheiro"]
 
 const SUGESTOES_MOTIVO: Record<TipoSaidaCaixa, string[]> = {
   retirada: ["Comprar refrigerante", "Comprar insumos", "Troco", "Depósito"],
@@ -131,18 +123,6 @@ const FORMULARIO_AJUSTE_VAZIO: FormularioAjuste = {
   tipo: "adicionar",
   valor: "",
   motivo: "",
-}
-
-/** "2026-12-23" -> "23/12", sem passar por fuso. */
-function formatarDiaCurto(chaveDia: string): string {
-  const [, mes, dia] = chaveDia.split("-")
-  return `${dia}/${mes}`
-}
-
-/** Valor com sinal explícito: "+R$ 20,00" / "−R$ 5,00". */
-function formatarComSinal(centavos: number): string {
-  if (centavos === 0) return formatarPreco(0)
-  return `${centavos > 0 ? "+" : "−"}${formatarPreco(Math.abs(centavos))}`
 }
 
 export default function Caixa() {
@@ -413,9 +393,10 @@ export default function Caixa() {
             </Button>
           </section>
 
-          <section
-            aria-label="Dinheiro na gaveta"
-            className="flex flex-col gap-1 rounded-xl bg-muted/50 px-4 py-4"
+          <Cartao
+            como="section"
+            ariaLabel="Dinheiro na gaveta"
+            className="flex flex-col gap-1"
           >
             <span className="flex items-center gap-2 text-sm text-muted-foreground">
               <HugeiconsIcon icon={BanknoteIcon} size={18} strokeWidth={1.8} />
@@ -458,12 +439,13 @@ export default function Caixa() {
               descontado. Pra pôr ou tirar notas/moedas sem ser venda, use
               Movimentar espécie.
             </span>
-          </section>
+          </Cartao>
 
           <div className="grid gap-2 sm:grid-cols-2">
-            <section
-              aria-label="Recebido no dia"
-              className="flex flex-col gap-1 rounded-xl bg-muted/50 px-4 py-4"
+            <Cartao
+              como="section"
+              ariaLabel="Recebido no dia"
+              className="flex flex-col gap-1"
             >
               <span className="flex items-center gap-2 text-sm text-muted-foreground">
                 <HugeiconsIcon
@@ -486,11 +468,12 @@ export default function Caixa() {
                 {resumo.quantidadePagamentosFiado > 0 &&
                   ` · inclui ${formatarPreco(resumo.recebidoFiadoCentavos)} de fiado recebido`}
               </span>
-            </section>
+            </Cartao>
 
-            <section
-              aria-label="Fiado gerado no dia"
-              className="flex flex-col gap-1 rounded-xl bg-muted/50 px-4 py-4"
+            <Cartao
+              como="section"
+              ariaLabel="Fiado gerado no dia"
+              className="flex flex-col gap-1"
             >
               <span className="flex items-center gap-2 text-sm text-muted-foreground">
                 <HugeiconsIcon
@@ -508,11 +491,12 @@ export default function Caixa() {
                 {resumo.quantidadeFiado === 1 ? "comanda" : "comandas"} a
                 receber — ainda não entrou no caixa
               </span>
-            </section>
+            </Cartao>
 
-            <section
-              aria-label="Saídas do dia"
-              className="flex flex-col gap-1 rounded-xl bg-muted/50 px-4 py-4"
+            <Cartao
+              como="section"
+              ariaLabel="Saídas do dia"
+              className="flex flex-col gap-1"
             >
               <span className="flex items-center gap-2 text-sm text-muted-foreground">
                 <HugeiconsIcon
@@ -536,11 +520,12 @@ export default function Caixa() {
                   ? `${formatarPreco(resumo.saidasDinheiroCentavos)} saiu em espécie e já descontou do dinheiro na gaveta.`
                   : "Nenhuma saída em espécie neste dia."}
               </span>
-            </section>
+            </Cartao>
 
-            <section
-              aria-label="Saldo do dia"
-              className="flex flex-col gap-1 rounded-xl bg-muted/50 px-4 py-4"
+            <Cartao
+              como="section"
+              ariaLabel="Saldo do dia"
+              className="flex flex-col gap-1"
             >
               <span className="flex items-center gap-2 text-sm text-muted-foreground">
                 <HugeiconsIcon
@@ -557,7 +542,7 @@ export default function Caixa() {
                 Recebido menos saídas — a saída não diminui o recebido de
                 vendas
               </span>
-            </section>
+            </Cartao>
           </div>
 
           <section
@@ -568,7 +553,7 @@ export default function Caixa() {
               Por forma de pagamento
             </h3>
             <ul className="grid gap-2 sm:grid-cols-3">
-              {FORMAS.map((forma) => {
+              {FORMAS_PAGAMENTO.map((forma) => {
                 const total = resumo.porForma[forma]
                 return (
                   <li
@@ -615,25 +600,15 @@ export default function Caixa() {
             </div>
 
             {resumo.movimentos.length === 0 ? (
-              <div className="flex flex-col items-center justify-center gap-4 rounded-xl bg-muted/50 px-6 py-16 text-center">
-                <div className="flex size-14 items-center justify-center rounded-full bg-background text-muted-foreground">
-                  <HugeiconsIcon
-                    icon={Cash01Icon}
-                    size={28}
-                    strokeWidth={1.6}
-                  />
-                </div>
-                <div className="flex flex-col gap-1">
-                  <h3 className="text-lg font-medium">
-                    Nenhum movimento neste dia
-                  </h3>
-                  <p className="max-w-sm text-sm text-muted-foreground">
-                    {deslocamento === 0
-                      ? "Quando fechar uma comanda, receber um fiado, lançar uma saída ou movimentar espécie, aparece aqui."
-                      : "Nenhuma comanda foi fechada, fiado recebido, saída ou ajuste de espécie lançado neste dia."}
-                  </p>
-                </div>
-              </div>
+              <EstadoVazio
+                icone={Cash01Icon}
+                titulo="Nenhum movimento neste dia"
+                texto={
+                  deslocamento === 0
+                    ? "Quando fechar uma comanda, receber um fiado, lançar uma saída ou movimentar espécie, aparece aqui."
+                    : "Nenhuma comanda foi fechada, fiado recebido, saída ou ajuste de espécie lançado neste dia."
+                }
+              />
             ) : (
               <ul className="flex flex-col gap-2">
                 {resumo.movimentos.map((movimento) =>
@@ -825,7 +800,7 @@ export default function Caixa() {
             <div className="flex flex-col gap-2">
               <Label>Forma</Label>
               <div className="grid grid-cols-3 gap-2" role="group" aria-label="Forma da saída">
-                {FORMAS.map((forma) => (
+                {FORMAS_PAGAMENTO.map((forma) => (
                   <Button
                     key={forma}
                     type="button"

@@ -8,6 +8,7 @@ import {
   ESTADO_VAZIO,
   temConteudo,
   type EstadoNumo,
+  type MetaBanco,
 } from "./estado"
 import { CHAVE_FIADO, interpretarPagamentosFiado } from "./fiado"
 import {
@@ -19,7 +20,6 @@ import {
   interpretarProdutos,
   PRODUTOS_INICIAIS,
 } from "./produtos"
-import type { MetaBanco } from "./servidor/banco"
 
 /**
  * Loja de dados do cliente (Fase 1 do modo local).

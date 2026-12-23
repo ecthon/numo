@@ -419,16 +419,3 @@ export function resumirCaixa(
     ),
   }
 }
-
-const formatoDiaExtenso = new Intl.DateTimeFormat("pt-BR", {
-  weekday: "long",
-  day: "numeric",
-  month: "long",
-  year: "numeric",
-})
-
-/** "Terça-feira, 22 de dezembro de 2026" */
-export function formatarDiaExtenso(data: Date): string {
-  const texto = formatoDiaExtenso.format(data)
-  return texto.charAt(0).toUpperCase() + texto.slice(1)
-}

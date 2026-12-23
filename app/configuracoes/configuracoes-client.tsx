@@ -18,9 +18,10 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
+import { Cartao } from "@/components/cartao"
 import { Button } from "@/components/ui/button"
 import { recarregarDados, useDados } from "@/lib/dados-cliente"
-import { formatarData } from "@/lib/fiado"
+import { formatarData } from "@/lib/formatacao"
 
 const ORIGENS: Record<string, string> = {
   migracao: "migrados do navegador",
@@ -111,9 +112,10 @@ export default function Configuracoes() {
         </p>
       </div>
 
-      <section
-        aria-label="Banco de dados local"
-        className="flex flex-col gap-3 rounded-xl bg-muted/50 px-4 py-4"
+      <Cartao
+        como="section"
+        ariaLabel="Banco de dados local"
+        className="flex flex-col gap-3"
       >
         <span className="flex items-center gap-2 font-medium">
           <HugeiconsIcon icon={DatabaseIcon} size={20} strokeWidth={1.8} />
@@ -150,11 +152,12 @@ export default function Configuracoes() {
           Os dados ficam neste computador, sem precisar de internet. Faça
           backup de vez em quando e guarde o arquivo num pendrive.
         </p>
-      </section>
+      </Cartao>
 
-      <section
-        aria-label="Backup manual"
-        className="flex flex-col gap-3 rounded-xl bg-muted/50 px-4 py-4"
+      <Cartao
+        como="section"
+        ariaLabel="Backup manual"
+        className="flex flex-col gap-3"
       >
         <span className="font-medium">Backup manual</span>
         <div className="flex flex-wrap gap-3">
@@ -193,7 +196,7 @@ export default function Configuracoes() {
             {erro}
           </p>
         )}
-      </section>
+      </Cartao>
 
       <AlertDialog
         open={arquivoPendente !== null}

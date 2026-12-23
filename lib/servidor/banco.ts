@@ -8,6 +8,7 @@ import {
   temConteudo,
   validarEstado,
   type EstadoNumo,
+  type MetaBanco,
 } from "../estado"
 import type { AjusteEspecie } from "../ajustes-especie"
 import type { Comanda } from "../comandas"
@@ -40,18 +41,6 @@ import type { Produto } from "../produtos"
  * existente com dados abre igual, sem perder nem resetar nada.
  */
 export const VERSAO_SCHEMA = 3
-
-export interface MetaBanco {
-  caminho: string
-  versaoSchema: number
-  /** false = banco recém-criado, aguardando migração ou seed. */
-  inicializado: boolean
-  /** 'migracao' (veio do navegador), 'seed' (primeira abertura) ou 'importacao'. */
-  origem: string | null
-  criadoEm: string | null
-  inicializadoEm: string | null
-  revisao: number
-}
 
 export interface EstadoComMeta {
   estado: EstadoNumo

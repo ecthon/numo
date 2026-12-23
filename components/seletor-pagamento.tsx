@@ -4,13 +4,11 @@ import * as React from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   Add01Icon,
-  BanknoteIcon,
   Cancel01Icon,
   CheckmarkCircle01Icon,
-  CreditCardIcon,
-  QrCodeIcon,
 } from "@hugeicons/core-free-icons"
 
+import { ICONES_FORMA } from "@/components/formas-pagamento"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -25,14 +23,12 @@ import {
   type PagamentoAplicado,
   type PagamentoRecebido,
 } from "@/lib/pagamentos"
-import { campoParaCentavos, formatarPreco, precoParaCampo } from "@/lib/produtos"
+import {
+  campoParaCentavos,
+  formatarPreco,
+  precoParaCampo,
+} from "@/lib/formatacao"
 import { cn } from "@/lib/utils"
-
-const ICONES_FORMA: Record<FormaPagamento, typeof QrCodeIcon> = {
-  pix: QrCodeIcon,
-  cartao: CreditCardIcon,
-  dinheiro: BanknoteIcon,
-}
 
 interface LinhaPagamento {
   forma: FormaPagamento

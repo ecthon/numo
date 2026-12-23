@@ -29,6 +29,19 @@ export interface EstadoNumo {
   ajustesEspecie: AjusteEspecie[]
 }
 
+/** Metadados do banco local que acompanham o estado (revisão, origem…). */
+export interface MetaBanco {
+  caminho: string
+  versaoSchema: number
+  /** false = banco recém-criado, aguardando migração ou seed. */
+  inicializado: boolean
+  /** 'migracao' (veio do navegador), 'seed' (primeira abertura) ou 'importacao'. */
+  origem: string | null
+  criadoEm: string | null
+  inicializadoEm: string | null
+  revisao: number
+}
+
 /** Listas vazias estáveis (referência constante para as telas). */
 export const PRODUTOS_VAZIOS: Produto[] = []
 export const COMANDAS_VAZIAS: Comanda[] = []

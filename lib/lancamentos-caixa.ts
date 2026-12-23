@@ -1,4 +1,4 @@
-import type { FormaPagamento } from "./pagamentos"
+import { FORMAS_PAGAMENTO, type FormaPagamento } from "./pagamentos"
 
 /**
  * Saída do caixa: dinheiro que sai depois da venda, sem apagar a venda.
@@ -24,8 +24,6 @@ export interface LancamentoSaidaCaixa {
 }
 
 export const CHAVE_LANCAMENTOS_CAIXA = "numo:lancamentos-caixa:v1"
-
-const FORMAS: FormaPagamento[] = ["pix", "cartao", "dinheiro"]
 
 /** Valida a saída; retorna os erros por campo (vazio = válido). */
 export function validarSaidaCaixa(
@@ -87,7 +85,7 @@ function normalizarLancamento(valor: unknown): LancamentoSaidaCaixa | null {
     !Number.isInteger(l.valorCentavos) ||
     l.valorCentavos <= 0 ||
     typeof l.forma !== "string" ||
-    !FORMAS.includes(l.forma as FormaPagamento) ||
+    !FORMAS_PAGAMENTO.includes(l.forma as FormaPagamento) ||
     typeof l.motivo !== "string" ||
     !l.motivo.trim() ||
     typeof l.criadoEm !== "string" ||
