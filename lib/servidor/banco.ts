@@ -9,6 +9,7 @@ import {
   validarEstado,
   type EstadoNumo,
 } from "../estado"
+import type { AjusteEspecie } from "../ajustes-especie"
 import type { Comanda } from "../comandas"
 import type { PagamentoFiado } from "../fiado"
 import type { FundoCaixa } from "../fundos-caixa"
@@ -33,11 +34,12 @@ import type { Produto } from "../produtos"
 
 /**
  * v1: produtos, comandas, pagamentos_fiado, lancamentos_caixa.
- * v2: + fundos_caixa (fundo de troco inicial por dia). A migração é
- * só criar a tabela nova se não existir — banco existente com dados
- * abre igual, sem perder nem resetar nada.
+ * v2: + fundos_caixa (fundo de troco inicial por dia).
+ * v3: + ajustes_especie (adicionar/retirar notas e moedas da gaveta).
+ * A migração é só criar a tabela nova se não existir — banco
+ * existente com dados abre igual, sem perder nem resetar nada.
  */
-export const VERSAO_SCHEMA = 2
+export const VERSAO_SCHEMA = 3
 
 export interface MetaBanco {
   caminho: string
@@ -140,6 +142,17 @@ function abrirBanco(): DatabaseSync {
       valor_centavos INTEGER NOT NULL CHECK (valor_centavos >= 0),
       lancado_em TEXT NOT NULL,
       corrigido_em TEXT
+    );
+    CREATE TABLE IF NOT EXISTS ajustes_especie (
+      id TEXT PRIMARY KEY,
+      tipo TEXT NOT NULL CHECK (tipo IN ('adicionar', 'retirar')),
+      valor_centavos INTEGER NOT NULL CHECK (
+        (tipo = 'adicionar' AND valor_centavos > 0) OR
+        (tipo = 'retirar' AND valor_centavos < 0)
+      ),
+      motivo TEXT NOT NULL,
+      criado_em TEXT NOT NULL,
+      ordem INTEGER NOT NULL
     );
     CREATE TABLE IF NOT EXISTS lancamentos_caixa (
       id TEXT PRIMARY KEY,
@@ -299,13 +312,35 @@ function lerEstado(db: DatabaseSync): EstadoNumo {
         linha.corrigido_em === null ? null : String(linha.corrigido_em),
     })
   )
-  return { produtos, comandas, pagamentosFiado, lancamentosCaixa, fundosCaixa }
+  const ajustesEspecie = (
+    db
+      .prepare(
+        "SELECT id, tipo, valor_centavos, motivo, criado_em FROM ajustes_especie ORDER BY ordem"
+      )
+      .all() as unknown as Record<string, unknown>[]
+  ).map(
+    (linha): AjusteEspecie => ({
+      id: String(linha.id),
+      tipo: linha.tipo as AjusteEspecie["tipo"],
+      valorCentavos: Number(linha.valor_centavos),
+      motivo: String(linha.motivo),
+      criadoEm: String(linha.criado_em),
+    })
+  )
+  return {
+    produtos,
+    comandas,
+    pagamentosFiado,
+    lancamentosCaixa,
+    fundosCaixa,
+    ajustesEspecie,
+  }
 }
 
 /** Substitui todas as coleções. Chamar dentro de uma transação. */
 function gravarEstado(db: DatabaseSync, estado: EstadoNumo) {
   db.exec(
-    "DELETE FROM produtos; DELETE FROM comandas; DELETE FROM pagamentos_fiado; DELETE FROM lancamentos_caixa; DELETE FROM fundos_caixa;"
+    "DELETE FROM produtos; DELETE FROM comandas; DELETE FROM pagamentos_fiado; DELETE FROM lancamentos_caixa; DELETE FROM fundos_caixa; DELETE FROM ajustes_especie;"
   )
   const inserirProduto = db.prepare(
     "INSERT INTO produtos (id, nome, preco_centavos, categoria, ativo, ordem) VALUES (?, ?, ?, ?, ?, ?)"
@@ -381,6 +416,20 @@ function gravarEstado(db: DatabaseSync, estado: EstadoNumo) {
       fundo.valorCentavos,
       fundo.lancadoEm,
       fundo.corrigidoEm
+    )
+  })
+  const inserirAjuste = db.prepare(
+    `INSERT INTO ajustes_especie (id, tipo, valor_centavos, motivo, criado_em, ordem)
+     VALUES (?, ?, ?, ?, ?, ?)`
+  )
+  estado.ajustesEspecie.forEach((ajuste, ordem) => {
+    inserirAjuste.run(
+      ajuste.id,
+      ajuste.tipo,
+      ajuste.valorCentavos,
+      ajuste.motivo,
+      ajuste.criadoEm,
+      ordem
     )
   })
 }

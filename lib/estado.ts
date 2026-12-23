@@ -1,3 +1,4 @@
+import type { AjusteEspecie } from "./ajustes-especie"
 import type { Comanda, ItemComanda } from "./comandas"
 import { ehChaveDiaValida, type FundoCaixa } from "./fundos-caixa"
 import type { PagamentoFiado } from "./fiado"
@@ -14,7 +15,8 @@ import { CATEGORIAS, PRODUTOS_INICIAIS, type Produto } from "./produtos"
 
 /**
  * Estado completo do Numo — as coleções que vivem no banco SQLite
- * local (Fase 1; o fundo de troco entrou depois, já no banco).
+ * local (Fase 1; fundo de troco e ajustes de espécie entraram
+ * depois, já no banco).
  * É também o conteúdo do arquivo de backup exportável, base do
  * backup na nuvem da Fase 2.
  */
@@ -24,6 +26,7 @@ export interface EstadoNumo {
   pagamentosFiado: PagamentoFiado[]
   lancamentosCaixa: LancamentoSaidaCaixa[]
   fundosCaixa: FundoCaixa[]
+  ajustesEspecie: AjusteEspecie[]
 }
 
 /** Listas vazias estáveis (referência constante para as telas). */
@@ -32,6 +35,7 @@ export const COMANDAS_VAZIAS: Comanda[] = []
 export const PAGAMENTOS_FIADO_VAZIOS: PagamentoFiado[] = []
 export const LANCAMENTOS_VAZIOS: LancamentoSaidaCaixa[] = []
 export const FUNDOS_VAZIOS: FundoCaixa[] = []
+export const AJUSTES_ESPECIE_VAZIOS: AjusteEspecie[] = []
 
 export const ESTADO_VAZIO: EstadoNumo = {
   produtos: [],
@@ -39,6 +43,7 @@ export const ESTADO_VAZIO: EstadoNumo = {
   pagamentosFiado: [],
   lancamentosCaixa: [],
   fundosCaixa: [],
+  ajustesEspecie: [],
 }
 
 /** Alguma coleção tem registro? (Estado totalmente vazio não migra.) */
@@ -48,7 +53,8 @@ export function temConteudo(estado: EstadoNumo): boolean {
     estado.comandas.length > 0 ||
     estado.pagamentosFiado.length > 0 ||
     estado.lancamentosCaixa.length > 0 ||
-    estado.fundosCaixa.length > 0
+    estado.fundosCaixa.length > 0 ||
+    estado.ajustesEspecie.length > 0
   )
 }
 
@@ -68,6 +74,7 @@ export function ehEstadoSomenteSeed(estado: EstadoNumo): boolean {
     estado.pagamentosFiado.length > 0 ||
     estado.lancamentosCaixa.length > 0 ||
     estado.fundosCaixa.length > 0 ||
+    estado.ajustesEspecie.length > 0 ||
     estado.produtos.length !== PRODUTOS_INICIAIS.length
   ) {
     return false
@@ -86,11 +93,12 @@ export function ehEstadoSomenteSeed(estado: EstadoNumo): boolean {
 
 export const FORMATO_BACKUP = "numo-backup"
 /**
- * Versão atual do backup. A v2 incluiu os fundos de troco; backup v1
- * (sem fundos) continua importável, com fundos vazios.
+ * Versão atual do backup. A v2 incluiu os fundos de troco e a v3 os
+ * ajustes de espécie; backups v1/v2 continuam importáveis, com as
+ * coleções que não tinham vazias.
  */
-export const VERSAO_BACKUP = 2
-const VERSOES_BACKUP_SUPORTADAS = [1, VERSAO_BACKUP]
+export const VERSAO_BACKUP = 3
+const VERSOES_BACKUP_SUPORTADAS = [1, 2, VERSAO_BACKUP]
 
 export interface BackupNumo {
   formato: typeof FORMATO_BACKUP
@@ -355,6 +363,38 @@ function validarFundosCaixa(valor: unknown): FundoCaixa[] | null {
   return fundos.sort((a, b) => a.dia.localeCompare(b.dia))
 }
 
+function validarAjustesEspecie(valor: unknown): AjusteEspecie[] | null {
+  // Backup antigo (v1/v2) e estado sem a coleção: ajustes vazios.
+  if (valor === undefined) return []
+  if (!Array.isArray(valor)) return null
+  const ajustes: AjusteEspecie[] = []
+  for (const bruto of valor) {
+    if (!ehObjeto(bruto)) return null
+    if (
+      !textoNaoVazio(bruto.id) ||
+      (bruto.tipo !== "adicionar" && bruto.tipo !== "retirar") ||
+      typeof bruto.valorCentavos !== "number" ||
+      !Number.isInteger(bruto.valorCentavos) ||
+      bruto.valorCentavos === 0 ||
+      // Sinal coerente com o tipo: adicionar soma, retirar subtrai.
+      (bruto.tipo === "adicionar" && bruto.valorCentavos < 0) ||
+      (bruto.tipo === "retirar" && bruto.valorCentavos > 0) ||
+      !textoNaoVazio(bruto.motivo) ||
+      !dataValida(bruto.criadoEm)
+    ) {
+      return null
+    }
+    ajustes.push({
+      id: bruto.id,
+      tipo: bruto.tipo,
+      valorCentavos: bruto.valorCentavos,
+      motivo: bruto.motivo.trim(),
+      criadoEm: bruto.criadoEm,
+    })
+  }
+  return idsUnicos(ajustes) ? ajustes : null
+}
+
 /**
  * Validação estrita do estado completo. Diferente da leitura antiga do
  * localStorage (que descartava registro inválido em silêncio), aqui
@@ -385,6 +425,10 @@ export function validarEstado(valor: unknown): ResultadoValidacao {
   if (fundosCaixa === null) {
     return { ok: false, erro: "A lista de fundos de troco está inválida." }
   }
+  const ajustesEspecie = validarAjustesEspecie(valor.ajustesEspecie)
+  if (ajustesEspecie === null) {
+    return { ok: false, erro: "A lista de ajustes de espécie está inválida." }
+  }
   return {
     ok: true,
     estado: {
@@ -393,6 +437,7 @@ export function validarEstado(valor: unknown): ResultadoValidacao {
       pagamentosFiado,
       lancamentosCaixa,
       fundosCaixa,
+      ajustesEspecie,
     },
   }
 }
@@ -430,6 +475,7 @@ export function estadoTemDados(estado: EstadoNumo): boolean {
     estado.comandas.length > 0 ||
     estado.pagamentosFiado.length > 0 ||
     estado.lancamentosCaixa.length > 0 ||
-    estado.fundosCaixa.length > 0
+    estado.fundosCaixa.length > 0 ||
+    estado.ajustesEspecie.length > 0
   )
 }
