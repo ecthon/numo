@@ -41,6 +41,13 @@ import {
   semAcento,
   totalComanda,
 } from "@/lib/comandas"
+import { chaveDiaLocal } from "@/lib/caixa"
+import {
+  assinarFiado,
+  interpretarPagamentosFiado,
+  lerFiadoBruto,
+  lerFiadoServidor,
+} from "@/lib/fiado"
 import { useMontado } from "@/hooks/use-montado"
 import { formatarPreco } from "@/lib/produtos"
 
@@ -52,6 +59,15 @@ export default function Home() {
     lerComandasServidor
   )
   const comandas = React.useMemo(() => interpretarComandas(bruto), [bruto])
+  const brutoFiado = React.useSyncExternalStore(
+    assinarFiado,
+    lerFiadoBruto,
+    lerFiadoServidor
+  )
+  const pagamentosFiado = React.useMemo(
+    () => interpretarPagamentosFiado(brutoFiado),
+    [brutoFiado]
+  )
 
   const [busca, setBusca] = React.useState("")
   const [novaAberta, setNovaAberta] = React.useState(false)
@@ -69,9 +85,25 @@ export default function Home() {
     () => (montado ? fechadasHoje(comandas) : []),
     [comandas, montado]
   )
-  const recebidoHoje = fechadas
-    .filter((c) => c.status === "paga")
-    .reduce((soma, c) => soma + totalComanda(c), 0)
+  // Pagamento de fiado entra no recebido do dia em que o cliente acertou.
+  const pagamentosHoje = React.useMemo(
+    () =>
+      montado
+        ? pagamentosFiado
+            .filter(
+              (pagamento) =>
+                chaveDiaLocal(new Date(pagamento.pagoEm)) ===
+                chaveDiaLocal(new Date())
+            )
+            .sort((a, b) => b.pagoEm.localeCompare(a.pagoEm))
+        : [],
+    [pagamentosFiado, montado]
+  )
+  const recebidoHoje =
+    fechadas
+      .filter((c) => c.status === "paga")
+      .reduce((soma, c) => soma + totalComanda(c), 0) +
+    pagamentosHoje.reduce((soma, p) => soma + p.valorCentavos, 0)
   const fiadoHoje = fechadas
     .filter((c) => c.status === "fiado")
     .reduce((soma, c) => soma + totalComanda(c), 0)
@@ -228,7 +260,7 @@ export default function Home() {
         </ul>
       )}
 
-      {fechadas.length > 0 && (
+      {(fechadas.length > 0 || pagamentosHoje.length > 0) && (
         <section className="flex flex-col gap-2" aria-label="Fechadas hoje">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h3 className="text-sm font-medium text-muted-foreground">
@@ -240,31 +272,50 @@ export default function Home() {
             </p>
           </div>
           <ul className="flex flex-col gap-2">
-            {fechadas.map((comanda) => (
-              <li
-                key={comanda.id}
-                className="flex min-h-11 items-center gap-3 rounded-xl px-4 py-2"
-              >
-                <div className="flex min-w-0 flex-1 items-center gap-2">
-                  <span className="truncate text-[15px]">
-                    {comanda.cliente}
+            {[
+              ...fechadas.map((comanda) => ({
+                chave: comanda.id,
+                em: comanda.fechadaEm ?? "",
+                cliente: comanda.cliente,
+                selo:
+                  comanda.status === "paga" && comanda.formaPagamento
+                    ? ROTULOS_PAGAMENTO[comanda.formaPagamento]
+                    : "Fiado",
+                seloVariante:
+                  comanda.status === "paga"
+                    ? ("secondary" as const)
+                    : ("outline" as const),
+                totalCentavos: totalComanda(comanda),
+              })),
+              ...pagamentosHoje.map((pagamento) => ({
+                chave: pagamento.id,
+                em: pagamento.pagoEm,
+                cliente: pagamento.cliente,
+                selo: `Fiado pago · ${ROTULOS_PAGAMENTO[pagamento.formaPagamento]}`,
+                seloVariante: "secondary" as const,
+                totalCentavos: pagamento.valorCentavos,
+              })),
+            ]
+              .sort((a, b) => b.em.localeCompare(a.em))
+              .map((linha) => (
+                <li
+                  key={linha.chave}
+                  className="flex min-h-11 items-center gap-3 rounded-xl px-4 py-2"
+                >
+                  <div className="flex min-w-0 flex-1 items-center gap-2">
+                    <span className="truncate text-[15px]">
+                      {linha.cliente}
+                    </span>
+                    <Badge variant={linha.seloVariante}>{linha.selo}</Badge>
+                  </div>
+                  <span className="shrink-0 text-sm text-muted-foreground">
+                    {linha.em ? formatarHorario(linha.em) : ""}
                   </span>
-                  {comanda.status === "paga" && comanda.formaPagamento ? (
-                    <Badge variant="secondary">
-                      {ROTULOS_PAGAMENTO[comanda.formaPagamento]}
-                    </Badge>
-                  ) : (
-                    <Badge variant="outline">Fiado</Badge>
-                  )}
-                </div>
-                <span className="shrink-0 text-sm text-muted-foreground">
-                  {comanda.fechadaEm ? formatarHorario(comanda.fechadaEm) : ""}
-                </span>
-                <span className="shrink-0 text-[15px] font-medium tabular-nums">
-                  {formatarPreco(totalComanda(comanda))}
-                </span>
-              </li>
-            ))}
+                  <span className="shrink-0 text-[15px] font-medium tabular-nums">
+                    {formatarPreco(linha.totalCentavos)}
+                  </span>
+                </li>
+              ))}
           </ul>
         </section>
       )}

@@ -3,17 +3,42 @@ import {
   type Comanda,
   type FormaPagamento,
 } from "./comandas"
+import type { PagamentoFiado } from "./fiado"
 
 export interface TotalFormaPagamento {
   quantidade: number
   totalCentavos: number
 }
 
+/**
+ * Um movimento do caixa: comanda fechada no dia ou pagamento de fiado
+ * recebido no dia. O pagamento de fiado entra no caixa do dia em que
+ * o cliente acertou, não no dia em que a comanda fechou.
+ */
+export type MovimentoCaixa =
+  | {
+      tipo: "comanda"
+      comanda: Comanda
+      ocorridoEm: string
+      totalCentavos: number
+    }
+  | {
+      tipo: "pagamento-fiado"
+      pagamento: PagamentoFiado
+      ocorridoEm: string
+      totalCentavos: number
+    }
+
 export interface ResumoCaixa {
-  /** Comandas fechadas no dia, da mais recente pra mais antiga. */
-  movimentos: Comanda[]
-  /** Soma das comandas pagas no dia — dinheiro que entrou. */
+  /** Movimentos do dia, do mais recente pro mais antigo. */
+  movimentos: MovimentoCaixa[]
+  /**
+   * Dinheiro que entrou no dia: comandas pagas mais pagamentos de
+   * fiado recebidos no dia.
+   */
   recebidoCentavos: number
+  /** Parte do recebido que veio de pagamentos de fiado. */
+  recebidoFiadoCentavos: number
   porForma: Record<FormaPagamento, TotalFormaPagamento>
   /**
    * Soma das comandas fechadas em fiado no dia. Não é dinheiro que
@@ -21,6 +46,7 @@ export interface ResumoCaixa {
    */
   fiadoGeradoCentavos: number
   quantidadePagas: number
+  quantidadePagamentosFiado: number
   quantidadeFiado: number
   quantidadeFechadas: number
   /** Média das comandas pagas, em centavos; null se nenhuma foi paga. */
@@ -46,23 +72,51 @@ export function deslocarDia(data: Date, dias: number): Date {
   return new Date(data.getFullYear(), data.getMonth(), data.getDate() + dias)
 }
 
-function fechouNoDia(comanda: Comanda, chaveDia: string): boolean {
-  if (comanda.status === "aberta" || comanda.fechadaEm === null) return false
-  const fechadaEm = new Date(comanda.fechadaEm)
-  if (Number.isNaN(fechadaEm.getTime())) return false
-  return chaveDiaLocal(fechadaEm) === chaveDia
+function noDiaLocal(iso: string | null, chaveDia: string): boolean {
+  if (iso === null) return false
+  const data = new Date(iso)
+  if (Number.isNaN(data.getTime())) return false
+  return chaveDiaLocal(data) === chaveDia
 }
 
 /** Movimentos do caixa do dia, do mais recente pro mais antigo. */
-export function movimentosDoDia(comandas: Comanda[], dia: Date): Comanda[] {
+export function movimentosDoDia(
+  comandas: Comanda[],
+  dia: Date,
+  pagamentosFiado: PagamentoFiado[] = []
+): MovimentoCaixa[] {
   const chaveDia = chaveDiaLocal(dia)
-  return comandas
-    .filter((comanda) => fechouNoDia(comanda, chaveDia))
-    .sort((a, b) => (b.fechadaEm ?? "").localeCompare(a.fechadaEm ?? ""))
+  const movimentos: MovimentoCaixa[] = []
+
+  for (const comanda of comandas) {
+    if (comanda.status === "aberta") continue
+    if (!noDiaLocal(comanda.fechadaEm, chaveDia)) continue
+    movimentos.push({
+      tipo: "comanda",
+      comanda,
+      ocorridoEm: comanda.fechadaEm as string,
+      totalCentavos: totalComanda(comanda),
+    })
+  }
+  for (const pagamento of pagamentosFiado) {
+    if (!noDiaLocal(pagamento.pagoEm, chaveDia)) continue
+    movimentos.push({
+      tipo: "pagamento-fiado",
+      pagamento,
+      ocorridoEm: pagamento.pagoEm,
+      totalCentavos: pagamento.valorCentavos,
+    })
+  }
+
+  return movimentos.sort((a, b) => b.ocorridoEm.localeCompare(a.ocorridoEm))
 }
 
-export function resumirCaixa(comandas: Comanda[], dia: Date): ResumoCaixa {
-  const movimentos = movimentosDoDia(comandas, dia)
+export function resumirCaixa(
+  comandas: Comanda[],
+  dia: Date,
+  pagamentosFiado: PagamentoFiado[] = []
+): ResumoCaixa {
+  const movimentos = movimentosDoDia(comandas, dia, pagamentosFiado)
   const porForma: Record<FormaPagamento, TotalFormaPagamento> = {
     pix: { quantidade: 0, totalCentavos: 0 },
     cartao: { quantidade: 0, totalCentavos: 0 },
@@ -70,14 +124,30 @@ export function resumirCaixa(comandas: Comanda[], dia: Date): ResumoCaixa {
   }
 
   let recebidoCentavos = 0
+  let recebidoFiadoCentavos = 0
+  let recebidoComandasCentavos = 0
   let fiadoGeradoCentavos = 0
   let quantidadePagas = 0
+  let quantidadePagamentosFiado = 0
   let quantidadeFiado = 0
+  let quantidadeFechadas = 0
 
-  for (const comanda of movimentos) {
-    const total = totalComanda(comanda)
+  for (const movimento of movimentos) {
+    const total = movimento.totalCentavos
+    if (movimento.tipo === "pagamento-fiado") {
+      // Dinheiro que entrou hoje, mesmo a comanda sendo de outro dia.
+      recebidoCentavos += total
+      recebidoFiadoCentavos += total
+      quantidadePagamentosFiado += 1
+      porForma[movimento.pagamento.formaPagamento].quantidade += 1
+      porForma[movimento.pagamento.formaPagamento].totalCentavos += total
+      continue
+    }
+    quantidadeFechadas += 1
+    const { comanda } = movimento
     if (comanda.status === "paga") {
       recebidoCentavos += total
+      recebidoComandasCentavos += total
       quantidadePagas += 1
       if (comanda.formaPagamento !== null) {
         porForma[comanda.formaPagamento].quantidade += 1
@@ -94,14 +164,17 @@ export function resumirCaixa(comandas: Comanda[], dia: Date): ResumoCaixa {
   return {
     movimentos,
     recebidoCentavos,
+    recebidoFiadoCentavos,
     porForma,
     fiadoGeradoCentavos,
     quantidadePagas,
+    quantidadePagamentosFiado,
     quantidadeFiado,
-    quantidadeFechadas: movimentos.length,
+    quantidadeFechadas,
+    // Ticket médio é das comandas pagas; pagamento de fiado não entra.
     ticketMedioCentavos:
       quantidadePagas > 0
-        ? Math.round(recebidoCentavos / quantidadePagas)
+        ? Math.round(recebidoComandasCentavos / quantidadePagas)
         : null,
     abertasQuantidade: abertas.length,
     abertasTotalCentavos: abertas.reduce(
