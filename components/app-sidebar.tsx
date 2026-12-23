@@ -1,4 +1,7 @@
+"use client"
+
 import Link from "next/link"
+import { usePathname } from "next/navigation"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   Cash01Icon,
@@ -18,16 +21,20 @@ import {
   SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
+  useSidebar,
 } from "@/components/ui/sidebar"
 
 const navegacao = [
-  { titulo: "Comandas", icone: ReceiptTextIcon, ativo: true },
-  { titulo: "Caixa", icone: Cash01Icon, ativo: false },
-  { titulo: "Fiado", icone: Coins01Icon, ativo: false },
-  { titulo: "Produtos", icone: PackageIcon, ativo: false },
-]
+  { titulo: "Comandas", icone: ReceiptTextIcon, href: "/" },
+  { titulo: "Caixa", icone: Cash01Icon, href: null },
+  { titulo: "Fiado", icone: Coins01Icon, href: null },
+  { titulo: "Produtos", icone: PackageIcon, href: "/produtos" },
+] as const
 
 export function AppSidebar() {
+  const pathname = usePathname()
+  const { setOpenMobile } = useSidebar()
+
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader className="px-4 py-4">
@@ -44,25 +51,39 @@ export function AppSidebar() {
           <SidebarGroupLabel>Menu</SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu className="gap-1">
-              {navegacao.map((item) => (
-                <SidebarMenuItem key={item.titulo}>
-                  <SidebarMenuButton
-                    isActive={item.ativo}
-                    disabled={!item.ativo}
-                    tooltip={item.titulo}
-                    className="h-11 text-[15px] [&_svg]:size-5"
-                    render={item.ativo ? <Link href="/" /> : undefined}
-                  >
-                    <HugeiconsIcon icon={item.icone} strokeWidth={1.8} />
-                    <span>{item.titulo}</span>
-                  </SidebarMenuButton>
-                  {!item.ativo && (
-                    <SidebarMenuBadge className="text-sidebar-foreground/50">
-                      em breve
-                    </SidebarMenuBadge>
-                  )}
-                </SidebarMenuItem>
-              ))}
+              {navegacao.map((item) => {
+                const ativo =
+                  item.href !== null &&
+                  (item.href === "/"
+                    ? pathname === "/"
+                    : pathname.startsWith(item.href))
+                return (
+                  <SidebarMenuItem key={item.titulo}>
+                    <SidebarMenuButton
+                      isActive={ativo}
+                      disabled={item.href === null}
+                      tooltip={item.titulo}
+                      className="h-11 text-[15px] [&_svg]:size-5"
+                      render={
+                        item.href ? (
+                          <Link
+                            href={item.href}
+                            onClick={() => setOpenMobile(false)}
+                          />
+                        ) : undefined
+                      }
+                    >
+                      <HugeiconsIcon icon={item.icone} strokeWidth={1.8} />
+                      <span>{item.titulo}</span>
+                    </SidebarMenuButton>
+                    {item.href === null && (
+                      <SidebarMenuBadge className="text-sidebar-foreground/50">
+                        em breve
+                      </SidebarMenuBadge>
+                    )}
+                  </SidebarMenuItem>
+                )
+              })}
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
