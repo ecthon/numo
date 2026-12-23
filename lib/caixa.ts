@@ -1,8 +1,5 @@
-import {
-  totalComanda,
-  type Comanda,
-  type FormaPagamento,
-} from "./comandas"
+import { totalComanda, type Comanda } from "./comandas"
+import type { FormaPagamento, PagamentoAplicado } from "./pagamentos"
 import type { PagamentoFiado } from "./fiado"
 
 export interface TotalFormaPagamento {
@@ -132,15 +129,22 @@ export function resumirCaixa(
   let quantidadeFiado = 0
   let quantidadeFechadas = 0
 
+  function somarPorForma(pagamentos: PagamentoAplicado[]) {
+    for (const pagamento of pagamentos) {
+      porForma[pagamento.forma].quantidade += 1
+      porForma[pagamento.forma].totalCentavos += pagamento.valorCentavos
+    }
+  }
+
   for (const movimento of movimentos) {
     const total = movimento.totalCentavos
     if (movimento.tipo === "pagamento-fiado") {
       // Dinheiro que entrou hoje, mesmo a comanda sendo de outro dia.
+      // Só o aplicado por forma conta; troco não é receita.
       recebidoCentavos += total
       recebidoFiadoCentavos += total
       quantidadePagamentosFiado += 1
-      porForma[movimento.pagamento.formaPagamento].quantidade += 1
-      porForma[movimento.pagamento.formaPagamento].totalCentavos += total
+      somarPorForma(movimento.pagamento.pagamentos)
       continue
     }
     quantidadeFechadas += 1
@@ -149,10 +153,8 @@ export function resumirCaixa(
       recebidoCentavos += total
       recebidoComandasCentavos += total
       quantidadePagas += 1
-      if (comanda.formaPagamento !== null) {
-        porForma[comanda.formaPagamento].quantidade += 1
-        porForma[comanda.formaPagamento].totalCentavos += total
-      }
+      // Pagamento dividido soma cada linha na sua forma; troco fora.
+      somarPorForma(comanda.pagamentos)
     } else if (comanda.status === "fiado") {
       fiadoGeradoCentavos += total
       quantidadeFiado += 1

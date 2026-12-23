@@ -1,9 +1,10 @@
+import { semAcento, totalComanda, type Comanda } from "./comandas"
 import {
-  semAcento,
-  totalComanda,
-  type Comanda,
-  type FormaPagamento,
-} from "./comandas"
+  interpretarPagamentoSalvo,
+  montarPagamentoRecebido,
+  totalPagamentos,
+  type PagamentoAplicado,
+} from "./pagamentos"
 
 /**
  * Um pagamento de fiado: o cliente acertou (parte ou tudo) do que devia.
@@ -14,8 +15,14 @@ import {
 export interface PagamentoFiado {
   id: string
   cliente: string
+  /** Total aplicado na baixa (soma das linhas); troco não entra. */
   valorCentavos: number
-  formaPagamento: FormaPagamento
+  /** Linhas aplicadas por forma (uma no simples, várias no dividido). */
+  pagamentos: PagamentoAplicado[]
+  /** Quanto o cliente entregou em espécie; null se não houve troco. */
+  entregueDinheiroCentavos: number | null
+  /** Troco devolvido ao cliente; nunca é receita do caixa. */
+  trocoCentavos: number
   pagoEm: string
 }
 
@@ -154,8 +161,8 @@ export function buscarClientesFiado(
 }
 
 /**
- * Valida o valor a receber. Sem troco nem crédito nesta versão:
- * maior que zero e no máximo o saldo. Retorna o erro ou null.
+ * Valida o valor da baixa: maior que zero e no máximo o saldo
+ * (excesso em espécie vira troco, não crédito). Retorna o erro ou null.
  */
 export function validarPagamentoFiado(
   valorCentavos: number | null,
@@ -178,16 +185,22 @@ export function novoIdPagamento(): string {
 
 export function criarPagamentoFiado(
   cliente: string,
-  valorCentavos: number,
-  formaPagamento: FormaPagamento,
+  pagamentos: PagamentoAplicado[],
+  entregueDinheiroCentavos: number | null = null,
   agora: Date = new Date(),
   id: string = novoIdPagamento()
 ): PagamentoFiado {
+  const recebido = montarPagamentoRecebido(
+    pagamentos,
+    entregueDinheiroCentavos
+  )
   return {
     id,
     cliente: cliente.trim(),
-    valorCentavos,
-    formaPagamento,
+    valorCentavos: totalPagamentos(recebido.pagamentos),
+    pagamentos: recebido.pagamentos,
+    entregueDinheiroCentavos: recebido.entregueDinheiroCentavos,
+    trocoCentavos: recebido.trocoCentavos,
     pagoEm: agora.toISOString(),
   }
 }
@@ -207,20 +220,35 @@ export function formatarData(iso: string): string {
 /* Persistência local (mesmo padrão de lib/comandas.ts)                */
 /* ------------------------------------------------------------------ */
 
-function ehPagamentoFiado(valor: unknown): valor is PagamentoFiado {
-  if (typeof valor !== "object" || valor === null) return false
+/**
+ * Normaliza um registro salvo. Aceita o formato antigo (formaPagamento
+ * única) e o novo (linhas em `pagamentos` + troco), para o histórico
+ * já salvo no aparelho continuar aparecendo.
+ */
+function normalizarPagamentoFiado(valor: unknown): PagamentoFiado | null {
+  if (typeof valor !== "object" || valor === null) return null
   const p = valor as Record<string, unknown>
-  return (
-    typeof p.id === "string" &&
-    typeof p.cliente === "string" &&
-    typeof p.valorCentavos === "number" &&
-    Number.isInteger(p.valorCentavos) &&
-    p.valorCentavos > 0 &&
-    (p.formaPagamento === "pix" ||
-      p.formaPagamento === "cartao" ||
-      p.formaPagamento === "dinheiro") &&
-    typeof p.pagoEm === "string"
-  )
+  if (
+    typeof p.id !== "string" ||
+    typeof p.cliente !== "string" ||
+    typeof p.valorCentavos !== "number" ||
+    !Number.isInteger(p.valorCentavos) ||
+    p.valorCentavos <= 0 ||
+    typeof p.pagoEm !== "string"
+  ) {
+    return null
+  }
+  const recebido = interpretarPagamentoSalvo(p, p.valorCentavos)
+  if (!recebido) return null
+  return {
+    id: p.id,
+    cliente: p.cliente,
+    valorCentavos: p.valorCentavos,
+    pagamentos: recebido.pagamentos,
+    entregueDinheiroCentavos: recebido.entregueDinheiroCentavos,
+    trocoCentavos: recebido.trocoCentavos,
+    pagoEm: p.pagoEm,
+  }
 }
 
 /** Lê o conteúdo bruto salvo; qualquer coisa inválida vira lista vazia. */
@@ -231,7 +259,11 @@ export function interpretarPagamentosFiado(
   try {
     const dados: unknown = JSON.parse(bruto)
     if (!Array.isArray(dados)) return []
-    return dados.filter(ehPagamentoFiado)
+    return dados
+      .map(normalizarPagamentoFiado)
+      .filter(
+        (pagamento): pagamento is PagamentoFiado => pagamento !== null
+      )
   } catch {
     return []
   }

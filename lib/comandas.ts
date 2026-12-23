@@ -1,14 +1,20 @@
+import {
+  interpretarPagamentoSalvo,
+  montarPagamentoRecebido,
+  type PagamentoAplicado,
+} from "./pagamentos"
 import type { Produto } from "./produtos"
 
 export type StatusComanda = "aberta" | "paga" | "fiado"
 
-export type FormaPagamento = "pix" | "cartao" | "dinheiro"
-
-export const ROTULOS_PAGAMENTO: Record<FormaPagamento, string> = {
-  pix: "Pix",
-  cartao: "Cartão",
-  dinheiro: "Dinheiro",
-}
+export {
+  FORMAS_PAGAMENTO,
+  ROTULOS_PAGAMENTO,
+  rotuloPagamentos,
+  type FormaPagamento,
+  type PagamentoAplicado,
+  type PagamentoRecebido,
+} from "./pagamentos"
 
 export interface ItemComanda {
   id: string
@@ -27,8 +33,15 @@ export interface Comanda {
   cliente: string
   itens: ItemComanda[]
   status: StatusComanda
-  /** Só quando status é "paga"; no fiado fica null (a receber). */
-  formaPagamento: FormaPagamento | null
+  /**
+   * Linhas aplicadas por forma quando status é "paga" (uma linha no
+   * pagamento simples, várias no dividido). Aberta/fiado: lista vazia.
+   */
+  pagamentos: PagamentoAplicado[]
+  /** Quanto o cliente entregou em espécie; null se não houve troco. */
+  entregueDinheiroCentavos: number | null
+  /** Troco devolvido ao cliente; nunca é receita do caixa. */
+  trocoCentavos: number
   abertaEm: string
   fechadaEm: string | null
 }
@@ -59,7 +72,9 @@ export function criarComanda(
     cliente: cliente.trim(),
     itens: [],
     status: "aberta",
-    formaPagamento: null,
+    pagamentos: [],
+    entregueDinheiroCentavos: null,
+    trocoCentavos: 0,
     abertaEm: agora.toISOString(),
     fechadaEm: null,
   }
@@ -141,7 +156,11 @@ export function quantidadeItens(comanda: Comanda): number {
 }
 
 export type Fechamento =
-  | { tipo: "paga"; formaPagamento: FormaPagamento }
+  | {
+      tipo: "paga"
+      pagamentos: PagamentoAplicado[]
+      entregueDinheiroCentavos?: number | null
+    }
   | { tipo: "fiado" }
 
 export function fecharComanda(
@@ -149,11 +168,26 @@ export function fecharComanda(
   fechamento: Fechamento,
   agora: Date = new Date()
 ): Comanda {
+  if (fechamento.tipo === "fiado") {
+    return {
+      ...comanda,
+      status: "fiado",
+      pagamentos: [],
+      entregueDinheiroCentavos: null,
+      trocoCentavos: 0,
+      fechadaEm: agora.toISOString(),
+    }
+  }
+  const recebido = montarPagamentoRecebido(
+    fechamento.pagamentos,
+    fechamento.entregueDinheiroCentavos ?? null
+  )
   return {
     ...comanda,
-    status: fechamento.tipo,
-    formaPagamento:
-      fechamento.tipo === "paga" ? fechamento.formaPagamento : null,
+    status: "paga",
+    pagamentos: recebido.pagamentos,
+    entregueDinheiroCentavos: recebido.entregueDinheiroCentavos,
+    trocoCentavos: recebido.trocoCentavos,
     fechadaEm: agora.toISOString(),
   }
 }
@@ -265,22 +299,47 @@ function ehItem(valor: unknown): valor is ItemComanda {
   )
 }
 
-function ehComanda(valor: unknown): valor is Comanda {
-  if (typeof valor !== "object" || valor === null) return false
+/**
+ * Normaliza um registro salvo. Aceita o formato antigo (formaPagamento
+ * única nas comandas pagas) e o novo (linhas em `pagamentos` + troco),
+ * para o histórico já salvo no aparelho continuar aparecendo.
+ */
+function normalizarComanda(valor: unknown): Comanda | null {
+  if (typeof valor !== "object" || valor === null) return null
   const c = valor as Record<string, unknown>
-  return (
-    typeof c.id === "string" &&
-    typeof c.cliente === "string" &&
-    Array.isArray(c.itens) &&
-    c.itens.every(ehItem) &&
-    (c.status === "aberta" || c.status === "paga" || c.status === "fiado") &&
-    (c.formaPagamento === null ||
-      c.formaPagamento === "pix" ||
-      c.formaPagamento === "cartao" ||
-      c.formaPagamento === "dinheiro") &&
-    typeof c.abertaEm === "string" &&
-    (c.fechadaEm === null || typeof c.fechadaEm === "string")
-  )
+  if (
+    typeof c.id !== "string" ||
+    typeof c.cliente !== "string" ||
+    !Array.isArray(c.itens) ||
+    !c.itens.every(ehItem) ||
+    (c.status !== "aberta" && c.status !== "paga" && c.status !== "fiado") ||
+    typeof c.abertaEm !== "string" ||
+    (c.fechadaEm !== null && typeof c.fechadaEm !== "string")
+  ) {
+    return null
+  }
+
+  const base: Comanda = {
+    id: c.id,
+    cliente: c.cliente,
+    itens: c.itens,
+    status: c.status,
+    pagamentos: [],
+    entregueDinheiroCentavos: null,
+    trocoCentavos: 0,
+    abertaEm: c.abertaEm,
+    fechadaEm: c.fechadaEm as string | null,
+  }
+  if (c.status !== "paga") return base
+
+  const recebido = interpretarPagamentoSalvo(c, totalComanda(base))
+  if (!recebido) return null
+  return {
+    ...base,
+    pagamentos: recebido.pagamentos,
+    entregueDinheiroCentavos: recebido.entregueDinheiroCentavos,
+    trocoCentavos: recebido.trocoCentavos,
+  }
 }
 
 /** Lê o conteúdo bruto salvo; qualquer coisa inválida vira lista vazia. */
@@ -289,7 +348,9 @@ export function interpretarComandas(bruto: string | null): Comanda[] {
   try {
     const dados: unknown = JSON.parse(bruto)
     if (!Array.isArray(dados)) return []
-    return dados.filter(ehComanda)
+    return dados
+      .map(normalizarComanda)
+      .filter((comanda): comanda is Comanda => comanda !== null)
   } catch {
     return []
   }

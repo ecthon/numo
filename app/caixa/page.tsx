@@ -25,6 +25,7 @@ import {
   lerComandasBruto,
   lerComandasServidor,
   quantidadeItens,
+  rotuloPagamentos,
   type FormaPagamento,
 } from "@/lib/comandas"
 import {
@@ -292,14 +293,12 @@ export default function Caixa() {
                           </span>
                           <span className="text-sm text-muted-foreground">
                             Pagamento de fiado
+                            {movimento.pagamento.trocoCentavos > 0 &&
+                              ` · troco ${formatarPreco(movimento.pagamento.trocoCentavos)}`}
                           </span>
                         </div>
                         <Badge variant="secondary">
-                          {
-                            ROTULOS_PAGAMENTO[
-                              movimento.pagamento.formaPagamento
-                            ]
-                          }
+                          {rotuloPagamentos(movimento.pagamento.pagamentos)}
                         </Badge>
                         <span className="shrink-0 text-[15px] font-semibold tabular-nums">
                           {formatarPreco(movimento.totalCentavos)}
@@ -324,16 +323,13 @@ export default function Caixa() {
                             {quantidadeItens(movimento.comanda) === 1
                               ? "item"
                               : "itens"}
+                            {movimento.comanda.trocoCentavos > 0 &&
+                              ` · troco ${formatarPreco(movimento.comanda.trocoCentavos)}`}
                           </span>
                         </div>
-                        {movimento.comanda.status === "paga" &&
-                        movimento.comanda.formaPagamento ? (
+                        {movimento.comanda.status === "paga" ? (
                           <Badge variant="secondary">
-                            {
-                              ROTULOS_PAGAMENTO[
-                                movimento.comanda.formaPagamento
-                              ]
-                            }
+                            {rotuloPagamentos(movimento.comanda.pagamentos)}
                           </Badge>
                         ) : (
                           <Badge variant="outline">Fiado</Badge>
