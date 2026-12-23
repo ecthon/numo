@@ -5,14 +5,12 @@ import Link from "next/link"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   ArrowRight01Icon,
-  BanknoteIcon,
   CheckmarkCircle01Icon,
   Coins01Icon,
-  CreditCardIcon,
-  QrCodeIcon,
   Search01Icon,
 } from "@hugeicons/core-free-icons"
 
+import { SeletorPagamento } from "@/components/seletor-pagamento"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -26,14 +24,14 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import {
-  ROTULOS_PAGAMENTO,
   assinarComandas,
   formatarHorario,
   interpretarComandas,
   lerComandasBruto,
   lerComandasServidor,
+  rotuloPagamentos,
   totalComanda,
-  type FormaPagamento,
+  type PagamentoRecebido,
 } from "@/lib/comandas"
 import {
   agruparFiado,
@@ -49,15 +47,6 @@ import {
   type ClienteFiado,
 } from "@/lib/fiado"
 import { campoParaCentavos, formatarPreco, precoParaCampo } from "@/lib/produtos"
-import { cn } from "@/lib/utils"
-
-const ICONES_FORMA: Record<FormaPagamento, typeof QrCodeIcon> = {
-  pix: QrCodeIcon,
-  cartao: CreditCardIcon,
-  dinheiro: BanknoteIcon,
-}
-
-const FORMAS: FormaPagamento[] = ["pix", "cartao", "dinheiro"]
 
 function resumoItens(cliente: ClienteFiado, indice: number): string {
   return cliente.comandas[indice].itens
@@ -91,7 +80,8 @@ export default function Fiado() {
   const [selecionado, setSelecionado] = React.useState<string | null>(null)
   const [recebendo, setRecebendo] = React.useState(false)
   const [valor, setValor] = React.useState("")
-  const [forma, setForma] = React.useState<FormaPagamento>("pix")
+  const [pagamento, setPagamento] =
+    React.useState<PagamentoRecebido | null>(null)
   const [erroValor, setErroValor] = React.useState<string | null>(null)
 
   const todos = React.useMemo(
@@ -131,7 +121,7 @@ export default function Fiado() {
   function comecarReceber() {
     if (!cliente) return
     setValor(precoParaCampo(cliente.saldoCentavos))
-    setForma("pix")
+    setPagamento(null)
     setErroValor(null)
     setRecebendo(true)
   }
@@ -141,13 +131,17 @@ export default function Fiado() {
     if (!cliente) return
     const valorCentavos = campoParaCentavos(valor)
     const erro = validarPagamentoFiado(valorCentavos, cliente.saldoCentavos)
-    if (erro || valorCentavos === null) {
+    if (erro || valorCentavos === null || !pagamento) {
       setErroValor(erro)
       return
     }
     salvarPagamentosFiado([
       ...pagamentos,
-      criarPagamentoFiado(cliente.nome, valorCentavos, forma),
+      criarPagamentoFiado(
+        cliente.nome,
+        pagamento.pagamentos,
+        pagamento.entregueDinheiroCentavos
+      ),
     ])
     if (valorCentavos >= cliente.saldoCentavos) {
       // Quitou: sai da lista de devedores e o diálogo fecha.
@@ -361,8 +355,13 @@ export default function Fiado() {
                               {formatarHorario(pagamento.pagoEm)}
                             </span>
                             <Badge variant="secondary">
-                              {ROTULOS_PAGAMENTO[pagamento.formaPagamento]}
+                              {rotuloPagamentos(pagamento.pagamentos)}
                             </Badge>
+                            {pagamento.trocoCentavos > 0 && (
+                              <span className="text-sm text-muted-foreground tabular-nums">
+                                troco {formatarPreco(pagamento.trocoCentavos)}
+                              </span>
+                            )}
                           </div>
                           <span className="shrink-0 text-[15px] font-medium tabular-nums">
                             {formatarPreco(pagamento.valorCentavos)}
@@ -444,39 +443,12 @@ export default function Fiado() {
                   )}
                 </div>
 
-                <div
-                  className="grid grid-cols-3 gap-2"
-                  role="radiogroup"
-                  aria-label="Forma de pagamento"
-                >
-                  {FORMAS.map((opcao) => {
-                    const selecionada = forma === opcao
-                    return (
-                      <button
-                        key={opcao}
-                        type="button"
-                        role="radio"
-                        aria-checked={selecionada}
-                        onClick={() => setForma(opcao)}
-                        className={cn(
-                          "flex min-h-20 flex-col items-start justify-between gap-2 rounded-xl px-4 py-3 text-left transition-colors",
-                          selecionada
-                            ? "bg-primary text-primary-foreground"
-                            : "bg-muted/50 hover:bg-muted"
-                        )}
-                      >
-                        <HugeiconsIcon
-                          icon={ICONES_FORMA[opcao]}
-                          size={22}
-                          strokeWidth={1.8}
-                        />
-                        <span className="text-[15px] font-medium">
-                          {ROTULOS_PAGAMENTO[opcao]}
-                        </span>
-                      </button>
-                    )
-                  })}
-                </div>
+                <SeletorPagamento
+                  key={cliente.chave}
+                  valorDevidoCentavos={campoParaCentavos(valor) ?? 0}
+                  onMudar={setPagamento}
+                  idPrefixo="fiado-pagamento"
+                />
 
                 <DialogFooter className="gap-2">
                   <Button
@@ -490,8 +462,14 @@ export default function Fiado() {
                   >
                     Voltar
                   </Button>
-                  <Button type="submit" className="h-11 px-5 text-[15px]">
-                    Confirmar recebimento
+                  <Button
+                    type="submit"
+                    disabled={!pagamento}
+                    className="h-11 px-5 text-[15px]"
+                  >
+                    {pagamento && pagamento.trocoCentavos > 0
+                      ? `Confirmar · troco ${formatarPreco(pagamento.trocoCentavos)}`
+                      : "Confirmar recebimento"}
                   </Button>
                 </DialogFooter>
               </form>

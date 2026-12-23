@@ -24,7 +24,6 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import {
-  ROTULOS_PAGAMENTO,
   assinarComandas,
   buscarComandas,
   comandaAbertaComNome,
@@ -37,6 +36,7 @@ import {
   lerComandasServidor,
   nomesSugeridos,
   quantidadeItens,
+  rotuloPagamentos,
   salvarComandas,
   semAcento,
   totalComanda,
@@ -278,9 +278,10 @@ export default function Home() {
                 em: comanda.fechadaEm ?? "",
                 cliente: comanda.cliente,
                 selo:
-                  comanda.status === "paga" && comanda.formaPagamento
-                    ? ROTULOS_PAGAMENTO[comanda.formaPagamento]
+                  comanda.status === "paga"
+                    ? rotuloPagamentos(comanda.pagamentos)
                     : "Fiado",
+                trocoCentavos: comanda.trocoCentavos,
                 seloVariante:
                   comanda.status === "paga"
                     ? ("secondary" as const)
@@ -291,7 +292,8 @@ export default function Home() {
                 chave: pagamento.id,
                 em: pagamento.pagoEm,
                 cliente: pagamento.cliente,
-                selo: `Fiado pago · ${ROTULOS_PAGAMENTO[pagamento.formaPagamento]}`,
+                selo: `Fiado pago · ${rotuloPagamentos(pagamento.pagamentos)}`,
+                trocoCentavos: pagamento.trocoCentavos,
                 seloVariante: "secondary" as const,
                 totalCentavos: pagamento.valorCentavos,
               })),
@@ -307,6 +309,11 @@ export default function Home() {
                       {linha.cliente}
                     </span>
                     <Badge variant={linha.seloVariante}>{linha.selo}</Badge>
+                    {linha.trocoCentavos > 0 && (
+                      <span className="shrink-0 text-sm text-muted-foreground tabular-nums">
+                        troco {formatarPreco(linha.trocoCentavos)}
+                      </span>
+                    )}
                   </div>
                   <span className="shrink-0 text-sm text-muted-foreground">
                     {linha.em ? formatarHorario(linha.em) : ""}

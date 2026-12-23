@@ -9,12 +9,9 @@ import {
   ArrowLeft01Icon,
   Cancel01Icon,
   Coins01Icon,
-  CreditCardIcon,
   Delete02Icon,
   MinusSignIcon,
-  Money02Icon,
   PackageIcon,
-  QrCodeIcon,
   ReceiptTextIcon,
 } from "@hugeicons/core-free-icons"
 
@@ -28,6 +25,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
+import { SeletorPagamento } from "@/components/seletor-pagamento"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -39,7 +37,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import {
-  ROTULOS_PAGAMENTO,
   adicionarItem,
   alterarQuantidade,
   assinarComandas,
@@ -51,11 +48,12 @@ import {
   lerComandasServidor,
   quantidadeItens,
   removerItem,
+  rotuloPagamentos,
   salvarComandas,
   substituirComanda,
   totalComanda,
   type Comanda,
-  type FormaPagamento,
+  type PagamentoRecebido,
 } from "@/lib/comandas"
 import {
   CATEGORIAS,
@@ -72,39 +70,7 @@ import { useMontado } from "@/hooks/use-montado"
 import { cn } from "@/lib/utils"
 
 type FiltroCategoria = Categoria | "Todas"
-type EscolhaFechamento = FormaPagamento | "fiado"
-
-const OPCOES_FECHAMENTO: {
-  valor: EscolhaFechamento
-  titulo: string
-  descricao: string
-  icone: typeof QrCodeIcon
-}[] = [
-  {
-    valor: "pix",
-    titulo: "Pix",
-    descricao: "Pago agora",
-    icone: QrCodeIcon,
-  },
-  {
-    valor: "cartao",
-    titulo: "Cartão",
-    descricao: "Pago agora",
-    icone: CreditCardIcon,
-  },
-  {
-    valor: "dinheiro",
-    titulo: "Dinheiro",
-    descricao: "Pago agora",
-    icone: Money02Icon,
-  },
-  {
-    valor: "fiado",
-    titulo: "Fiado",
-    descricao: "Fica a receber",
-    icone: Coins01Icon,
-  },
-]
+type ModoFechamento = "pagar" | "fiado"
 
 export function ComandaDetalhe({ id }: { id: string }) {
   const router = useRouter()
@@ -137,7 +103,10 @@ export function ComandaDetalhe({ id }: { id: string }) {
 
   const [filtro, setFiltro] = React.useState<FiltroCategoria>("Todas")
   const [fecharAberto, setFecharAberto] = React.useState(false)
-  const [escolha, setEscolha] = React.useState<EscolhaFechamento>("pix")
+  const [modoFechamento, setModoFechamento] =
+    React.useState<ModoFechamento>("pagar")
+  const [pagamento, setPagamento] =
+    React.useState<PagamentoRecebido | null>(null)
   const [cancelarAberto, setCancelarAberto] = React.useState(false)
 
   const ativos = React.useMemo(
@@ -172,12 +141,18 @@ export function ComandaDetalhe({ id }: { id: string }) {
 
   function confirmarFechamento() {
     if (!comanda) return
+    if (modoFechamento === "pagar" && !pagamento) return
     atualizar(
       fecharComanda(
         comanda,
-        escolha === "fiado"
+        modoFechamento === "fiado"
           ? { tipo: "fiado" }
-          : { tipo: "paga", formaPagamento: escolha }
+          : {
+              tipo: "paga",
+              pagamentos: (pagamento as PagamentoRecebido).pagamentos,
+              entregueDinheiroCentavos: (pagamento as PagamentoRecebido)
+                .entregueDinheiroCentavos,
+            }
       )
     )
     setFecharAberto(false)
@@ -248,9 +223,9 @@ export function ComandaDetalhe({ id }: { id: string }) {
           </p>
         </div>
         {!aberta &&
-          (comanda.status === "paga" && comanda.formaPagamento ? (
+          (comanda.status === "paga" ? (
             <Badge variant="secondary">
-              Pago · {ROTULOS_PAGAMENTO[comanda.formaPagamento]}
+              Pago · {rotuloPagamentos(comanda.pagamentos)}
             </Badge>
           ) : (
             <Badge variant="outline">Fiado</Badge>
@@ -430,7 +405,8 @@ export function ComandaDetalhe({ id }: { id: string }) {
             </div>
             <Button
               onClick={() => {
-                setEscolha("pix")
+                setModoFechamento("pagar")
+                setPagamento(null)
                 setFecharAberto(true)
               }}
               disabled={comanda.itens.length === 0}
@@ -453,70 +429,98 @@ export function ComandaDetalhe({ id }: { id: string }) {
       )}
 
       {!aberta && (
-        <div className="flex items-center justify-between rounded-xl bg-muted/50 px-4 py-4">
-          <span className="text-[15px] font-medium">Total</span>
-          <span className="text-xl font-semibold tabular-nums">
-            {formatarPreco(total)}
-          </span>
+        <div className="flex flex-col gap-2 rounded-xl bg-muted/50 px-4 py-4">
+          <div className="flex items-center justify-between">
+            <span className="text-[15px] font-medium">Total</span>
+            <span className="text-xl font-semibold tabular-nums">
+              {formatarPreco(total)}
+            </span>
+          </div>
+          {comanda.status === "paga" && (
+            <div className="flex flex-col gap-1 text-sm text-muted-foreground">
+              {comanda.pagamentos.map((linha) => (
+                <span
+                  key={linha.forma}
+                  className="flex items-center justify-between tabular-nums"
+                >
+                  <span>{rotuloPagamentos([linha])}</span>
+                  <span>{formatarPreco(linha.valorCentavos)}</span>
+                </span>
+              ))}
+              {comanda.trocoCentavos > 0 && (
+                <span className="flex items-center justify-between tabular-nums">
+                  <span>
+                    Troco
+                    {comanda.entregueDinheiroCentavos !== null &&
+                      ` (entregou ${formatarPreco(comanda.entregueDinheiroCentavos)} em dinheiro)`}
+                  </span>
+                  <span>{formatarPreco(comanda.trocoCentavos)}</span>
+                </span>
+              )}
+            </div>
+          )}
         </div>
       )}
 
       <Dialog open={fecharAberto} onOpenChange={setFecharAberto}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Fechar comanda de {comanda.cliente}</DialogTitle>
             <DialogDescription>
-              Total de {formatarPreco(total)}. Como fica?
+              Total de {formatarPreco(total)}. Pagar agora — pode dividir
+              entre formas e calcular o troco — ou deixar no fiado.
             </DialogDescription>
           </DialogHeader>
 
           <div
             className="grid grid-cols-2 gap-2"
             role="radiogroup"
-            aria-label="Forma de fechamento"
+            aria-label="Pagar agora ou deixar no fiado"
           >
-            {OPCOES_FECHAMENTO.map((opcao) => {
-              const selecionada = escolha === opcao.valor
-              return (
-                <button
-                  key={opcao.valor}
-                  type="button"
-                  role="radio"
-                  aria-checked={selecionada}
-                  onClick={() => setEscolha(opcao.valor)}
-                  className={cn(
-                    "flex min-h-20 flex-col items-start justify-between gap-2 rounded-xl px-4 py-3 text-left transition-colors",
-                    selecionada
-                      ? "bg-primary text-primary-foreground"
-                      : "bg-muted/50 hover:bg-muted"
-                  )}
-                >
-                  <HugeiconsIcon
-                    icon={opcao.icone}
-                    size={22}
-                    strokeWidth={1.8}
-                  />
-                  <span className="flex flex-col">
-                    <span className="text-[15px] font-medium">
-                      {opcao.titulo}
-                    </span>
-                    <span
-                      className={cn(
-                        "text-xs",
-                        selecionada
-                          ? "text-primary-foreground/80"
-                          : "text-muted-foreground"
-                      )}
-                    >
-                      {opcao.valor === "fiado"
-                        ? `A receber de ${comanda.cliente}`
-                        : opcao.descricao}
-                    </span>
-                  </span>
-                </button>
-              )
-            })}
+            <button
+              type="button"
+              role="radio"
+              aria-checked={modoFechamento === "pagar"}
+              onClick={() => setModoFechamento("pagar")}
+              className={cn(
+                "flex min-h-11 items-center justify-center rounded-xl px-4 py-3 text-[15px] font-medium transition-colors",
+                modoFechamento === "pagar"
+                  ? "bg-primary text-primary-foreground"
+                  : "bg-muted/50 hover:bg-muted"
+              )}
+            >
+              Pagar agora
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={modoFechamento === "fiado"}
+              onClick={() => setModoFechamento("fiado")}
+              className={cn(
+                "flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 py-3 text-[15px] font-medium transition-colors",
+                modoFechamento === "fiado"
+                  ? "bg-primary text-primary-foreground"
+                  : "bg-muted/50 hover:bg-muted"
+              )}
+            >
+              <HugeiconsIcon icon={Coins01Icon} size={20} strokeWidth={1.8} />
+              Fiado
+            </button>
           </div>
+
+          {modoFechamento === "pagar" ? (
+            <SeletorPagamento
+              key={fecharAberto ? "aberto" : "fechado"}
+              valorDevidoCentavos={total}
+              onMudar={setPagamento}
+              idPrefixo="fechamento"
+            />
+          ) : (
+            <p className="rounded-xl bg-muted/50 px-4 py-3 text-sm text-muted-foreground">
+              {formatarPreco(total)} fica a receber de {comanda.cliente} e
+              aparece na tela de Fiado para baixar depois.
+            </p>
+          )}
 
           <DialogFooter className="gap-2">
             <Button
@@ -530,11 +534,14 @@ export function ComandaDetalhe({ id }: { id: string }) {
             <Button
               type="button"
               onClick={confirmarFechamento}
+              disabled={modoFechamento === "pagar" && !pagamento}
               className="h-11 px-5 text-[15px]"
             >
-              {escolha === "fiado"
+              {modoFechamento === "fiado"
                 ? `Deixar ${formatarPreco(total)} no fiado`
-                : `Confirmar ${formatarPreco(total)} no ${ROTULOS_PAGAMENTO[escolha]}`}
+                : pagamento && pagamento.trocoCentavos > 0
+                  ? `Confirmar · troco ${formatarPreco(pagamento.trocoCentavos)}`
+                  : `Confirmar ${formatarPreco(total)}`}
             </Button>
           </DialogFooter>
         </DialogContent>
