@@ -6,7 +6,7 @@ import {
 import type { Produto } from "./produtos"
 import { semAcento } from "./texto"
 
-export type StatusComanda = "aberta" | "paga" | "fiado"
+export type StatusComanda = "aberta" | "paga" | "fiado" | "cancelada"
 
 export interface ItemComanda {
   id: string
@@ -36,6 +36,8 @@ export interface Comanda {
   trocoCentavos: number
   abertaEm: string
   fechadaEm: string | null
+  /** Quando foi cancelada; null nos outros status. */
+  canceladaEm: string | null
 }
 
 export const CHAVE_COMANDAS = "numo:comandas:v1"
@@ -62,6 +64,7 @@ export function criarComanda(
     trocoCentavos: 0,
     abertaEm: agora.toISOString(),
     fechadaEm: null,
+    canceladaEm: null,
   }
 }
 
@@ -161,6 +164,7 @@ export function fecharComanda(
       entregueDinheiroCentavos: null,
       trocoCentavos: 0,
       fechadaEm: agora.toISOString(),
+      canceladaEm: null,
     }
   }
   const recebido = montarPagamentoRecebido(
@@ -174,6 +178,7 @@ export function fecharComanda(
     entregueDinheiroCentavos: recebido.entregueDinheiroCentavos,
     trocoCentavos: recebido.trocoCentavos,
     fechadaEm: agora.toISOString(),
+    canceladaEm: null,
   }
 }
 
@@ -184,9 +189,29 @@ export function substituirComanda(
   return comandas.map((c) => (c.id === atualizada.id ? atualizada : c))
 }
 
-/** Cancelar apaga a comanda: ela não entra nas fechadas nem no caixa. */
-export function cancelarComanda(comandas: Comanda[], id: string): Comanda[] {
-  return comandas.filter((c) => c.id !== id)
+/**
+ * Cancelar mantém a comanda registrada com status próprio (para o
+ * relatório do dia mostrar as canceladas à parte), mas ela não entra
+ * em abertas, fechadas, caixa, fiado nem gaveta.
+ */
+export function cancelarComanda(
+  comandas: Comanda[],
+  id: string,
+  agora: Date = new Date()
+): Comanda[] {
+  return comandas.map((c) =>
+    c.id === id && c.status === "aberta"
+      ? {
+          ...c,
+          status: "cancelada" as const,
+          pagamentos: [],
+          entregueDinheiroCentavos: null,
+          trocoCentavos: 0,
+          fechadaEm: null,
+          canceladaEm: agora.toISOString(),
+        }
+      : c
+  )
 }
 
 export function comandasAbertas(comandas: Comanda[]): Comanda[] {
@@ -211,7 +236,7 @@ export function fechadasHoje(
   return comandas
     .filter(
       (c) =>
-        c.status !== "aberta" &&
+        (c.status === "paga" || c.status === "fiado") &&
         c.fechadaEm !== null &&
         mesmoDiaLocal(new Date(c.fechadaEm), agora)
     )
@@ -288,7 +313,10 @@ function normalizarComanda(valor: unknown): Comanda | null {
     typeof c.cliente !== "string" ||
     !Array.isArray(c.itens) ||
     !c.itens.every(ehItem) ||
-    (c.status !== "aberta" && c.status !== "paga" && c.status !== "fiado") ||
+    (c.status !== "aberta" &&
+      c.status !== "paga" &&
+      c.status !== "fiado" &&
+      c.status !== "cancelada") ||
     typeof c.abertaEm !== "string" ||
     (c.fechadaEm !== null && typeof c.fechadaEm !== "string")
   ) {
@@ -305,6 +333,8 @@ function normalizarComanda(valor: unknown): Comanda | null {
     trocoCentavos: 0,
     abertaEm: c.abertaEm,
     fechadaEm: c.fechadaEm as string | null,
+    canceladaEm:
+      typeof c.canceladaEm === "string" ? c.canceladaEm : null,
   }
   if (c.status !== "paga") return base
 

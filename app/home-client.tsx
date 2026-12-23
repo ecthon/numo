@@ -7,6 +7,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import {
   Add01Icon,
   ArrowRight01Icon,
+  DownloadIcon,
   ReceiptTextIcon,
   Search01Icon,
 } from "@hugeicons/core-free-icons"
@@ -39,6 +40,8 @@ import { formatarHorario, formatarPreco } from "@/lib/formatacao"
 import { rotuloPagamentos } from "@/lib/pagamentos"
 import { semAcento } from "@/lib/texto"
 import { chaveDiaLocal } from "@/lib/caixa"
+import { gerarPdfComandasDoDia } from "@/lib/pdf-comandas"
+import { relatorioComandasDoDia } from "@/lib/relatorio-comandas"
 import { atualizarEstado, useDados } from "@/lib/dados-cliente"
 import { COMANDAS_VAZIAS, PAGAMENTOS_FIADO_VAZIOS } from "@/lib/estado"
 import { useMontado } from "@/hooks/use-montado"
@@ -50,6 +53,7 @@ export default function Home() {
   const pagamentosFiado = estado?.pagamentosFiado ?? PAGAMENTOS_FIADO_VAZIOS
 
   const [busca, setBusca] = React.useState("")
+  const [diaPdf, setDiaPdf] = React.useState(() => chaveDiaLocal(new Date()))
   const [novaAberta, setNovaAberta] = React.useState(false)
   const [nome, setNome] = React.useState("")
   const [erroNome, setErroNome] = React.useState<string | null>(null)
@@ -106,6 +110,20 @@ export default function Home() {
     router.push(`/comandas/${comanda.id}`)
   }
 
+  function baixarPdfDoDia() {
+    const relatorio = relatorioComandasDoDia(comandas, diaPdf)
+    const bytes = gerarPdfComandasDoDia(relatorio)
+    const blob = new Blob([bytes.buffer as ArrayBuffer], {
+      type: "application/pdf",
+    })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement("a")
+    link.href = url
+    link.download = `numo-comandas-${diaPdf}.pdf`
+    link.click()
+    URL.revokeObjectURL(url)
+  }
+
   function confirmarNova(evento: React.FormEvent) {
     evento.preventDefault()
     if (!nome.trim()) {
@@ -147,6 +165,30 @@ export default function Home() {
         >
           <HugeiconsIcon icon={Add01Icon} strokeWidth={2} />
           Nova comanda
+        </Button>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <Label htmlFor="comandas-dia-pdf" className="text-sm">
+          Comandas do dia
+        </Label>
+        <Input
+          id="comandas-dia-pdf"
+          type="date"
+          value={diaPdf}
+          max={chaveDiaLocal(new Date())}
+          onChange={(e) => setDiaPdf(e.target.value)}
+          className="h-11 w-auto text-base"
+        />
+        <Button
+          type="button"
+          variant="secondary"
+          onClick={baixarPdfDoDia}
+          disabled={!diaPdf}
+          className="h-11 px-5 text-[15px] [&_svg]:size-5"
+        >
+          <HugeiconsIcon icon={DownloadIcon} strokeWidth={1.8} />
+          Baixar PDF do dia
         </Button>
       </div>
 

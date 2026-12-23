@@ -106,12 +106,12 @@ export function ehEstadoSomenteSeed(estado: EstadoNumo): boolean {
 
 export const FORMATO_BACKUP = "numo-backup"
 /**
- * Versão atual do backup. A v2 incluiu os fundos de troco e a v3 os
- * ajustes de espécie; backups v1/v2 continuam importáveis, com as
- * coleções que não tinham vazias.
+ * Versão atual do backup. A v2 incluiu os fundos de troco, a v3 os
+ * ajustes de espécie e a v4 as comandas canceladas registradas;
+ * backups v1/v2/v3 continuam importáveis.
  */
-export const VERSAO_BACKUP = 3
-const VERSOES_BACKUP_SUPORTADAS = [1, 2, VERSAO_BACKUP]
+export const VERSAO_BACKUP = 4
+const VERSOES_BACKUP_SUPORTADAS = [1, 2, 3, VERSAO_BACKUP]
 
 export interface BackupNumo {
   formato: typeof FORMATO_BACKUP
@@ -248,7 +248,8 @@ function validarComandas(valor: unknown): Comanda[] | null {
       itens === null ||
       (bruto.status !== "aberta" &&
         bruto.status !== "paga" &&
-        bruto.status !== "fiado") ||
+        bruto.status !== "fiado" &&
+        bruto.status !== "cancelada") ||
       !dataValida(bruto.abertaEm) ||
       (bruto.fechadaEm !== null && !dataValida(bruto.fechadaEm))
     ) {
@@ -264,12 +265,23 @@ function validarComandas(valor: unknown): Comanda[] | null {
       trocoCentavos: 0,
       abertaEm: bruto.abertaEm,
       fechadaEm: bruto.fechadaEm as string | null,
+      canceladaEm: null,
     }
     if (bruto.status === "aberta") {
-      if (base.fechadaEm !== null) return null
+      if (base.fechadaEm !== null || bruto.canceladaEm) return null
       comandas.push(base)
       continue
     }
+    if (bruto.status === "cancelada") {
+      // Cancelada fica registrada para o relatório do dia, mas não
+      // foi fechada: sem fechadaEm, com canceladaEm válido.
+      if (base.fechadaEm !== null || !dataValida(bruto.canceladaEm)) {
+        return null
+      }
+      comandas.push({ ...base, canceladaEm: bruto.canceladaEm })
+      continue
+    }
+    if (bruto.canceladaEm) return null
     if (base.fechadaEm === null || itens.length === 0) return null
     if (bruto.status === "fiado") {
       comandas.push(base)

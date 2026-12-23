@@ -11,7 +11,12 @@ import { DatabaseSync } from "node:sqlite"
 
 import { criarAjusteEspecie } from "../lib/ajustes-especie"
 import { chaveDiaLocal, resumirCaixa } from "../lib/caixa"
-import { criarComanda, fecharComanda } from "../lib/comandas"
+import {
+  cancelarComanda,
+  criarComanda,
+  fecharComanda,
+  type Comanda,
+} from "../lib/comandas"
 import { lancarFundo } from "../lib/fundos-caixa"
 import {
   ehEstadoSomenteSeed,
@@ -22,7 +27,9 @@ import {
 } from "../lib/estado"
 import { criarPagamentoFiado } from "../lib/fiado"
 import { criarLancamentoSaida } from "../lib/lancamentos-caixa"
+import { gerarPdfComandasDoDia } from "../lib/pdf-comandas"
 import { PRODUTOS_INICIAIS } from "../lib/produtos"
+import { relatorioComandasDoDia } from "../lib/relatorio-comandas"
 import {
   BancoJaInicializadoError,
   ConflitoRevisaoError,
@@ -486,7 +493,7 @@ try {
 
     process.env.NUMO_DB_PATH = caminho
     const migrado = obterEstado()
-    assert.equal(migrado.meta.versaoSchema, 3)
+    assert.equal(migrado.meta.versaoSchema, 4)
     assert.equal(migrado.meta.revisao, 7)
     assert.equal(migrado.meta.origem, "migracao")
     assert.deepEqual(migrado.estado.produtos, [
@@ -512,7 +519,7 @@ try {
     )
     fecharBanco()
     const relido = obterEstado()
-    assert.equal(relido.meta.versaoSchema, 3)
+    assert.equal(relido.meta.versaoSchema, 4)
     assert.equal(relido.estado.fundosCaixa[0].valorCentavos, 5000)
     assert.equal(relido.estado.produtos.length, 1)
   })
@@ -520,7 +527,7 @@ try {
   teste("backup com fundos e ajustes exporta/importa; v1/v2 importam", () => {
     const exemplo = estadoDeExemplo()
     const backup = montarBackup(exemplo)
-    assert.equal(backup.versao, 3)
+    assert.equal(backup.versao, 4)
     const validado = validarBackup(JSON.parse(JSON.stringify(backup)))
     assert.equal(validado.ok, true)
     if (validado.ok) assert.deepEqual(validado.estado, exemplo)
@@ -775,7 +782,7 @@ try {
 
     process.env.NUMO_DB_PATH = caminho
     const migrado = obterEstado()
-    assert.equal(migrado.meta.versaoSchema, 3)
+    assert.equal(migrado.meta.versaoSchema, 4)
     assert.equal(migrado.meta.revisao, 9)
     assert.equal(migrado.estado.produtos.length, 1)
     assert.deepEqual(migrado.estado.fundosCaixa, [
@@ -801,9 +808,305 @@ try {
     )
     fecharBanco()
     const relido = obterEstado()
-    assert.equal(relido.meta.versaoSchema, 3)
+    assert.equal(relido.meta.versaoSchema, 4)
     assert.equal(relido.estado.ajustesEspecie[0].valorCentavos, 1500)
     assert.equal(relido.estado.fundosCaixa[0].valorCentavos, 8000)
+  })
+
+  teste("relatório do dia: seleção, status e total só das válidas", () => {
+    const item = (id: string, precoCentavos: number) => ({
+      id,
+      produtoId: "seed-almoco",
+      nome: "Almoço",
+      precoCentavos,
+      quantidade: 1,
+    })
+    const base = (id: string, cliente: string, quando: Date): Comanda => ({
+      ...criarComanda(cliente, quando, id),
+      itens: [item(`i-${id}`, 1000)],
+    })
+    // Fronteiras no fuso local: 23:59 do dia anterior e 00:00 do
+    // seguinte ficam fora; 00:00 e 23:59 do dia entram.
+    const comandas: Comanda[] = [
+      base("antes", "Antes", new Date(2026, 11, 22, 23, 59)),
+      base("aberta", "Ana", new Date(2026, 11, 23, 0, 0)),
+      fecharComanda(
+        base("paga", "João", new Date(2026, 11, 23, 12, 0)),
+        { tipo: "paga", pagamentos: [{ forma: "pix", valorCentavos: 1000 }] },
+        new Date(2026, 11, 23, 12, 30)
+      ),
+      fecharComanda(
+        base("fiado", "Maria", new Date(2026, 11, 23, 13, 0)),
+        { tipo: "fiado" },
+        new Date(2026, 11, 23, 13, 30)
+      ),
+      ...cancelarComanda(
+        [base("cancelada", "Pedro", new Date(2026, 11, 23, 23, 59))],
+        "cancelada",
+        new Date(2026, 11, 23, 23, 59)
+      ),
+      base("depois", "Depois", new Date(2026, 11, 24, 0, 0)),
+    ]
+    const relatorio = relatorioComandasDoDia(comandas, "2026-12-23")
+    assert.deepEqual(
+      relatorio.linhas.map((l) => [l.cliente, l.statusRotulo]),
+      [
+        ["Ana", "Aberta"],
+        ["João", "Fechada (paga)"],
+        ["Maria", "Fechada (fiado)"],
+        ["Pedro", "Cancelada"],
+      ]
+    )
+    assert.equal(relatorio.totalValidasCentavos, 3000)
+    assert.equal(relatorio.quantidadeValidas, 3)
+    assert.equal(relatorio.canceladasQuantidade, 1)
+    assert.equal(relatorio.canceladasTotalCentavos, 1000)
+    assert.equal(relatorio.subtotais.length, 3)
+
+    const vazio = relatorioComandasDoDia(comandas, "2026-12-25")
+    assert.deepEqual(vazio.linhas, [])
+    assert.equal(vazio.totalValidasCentavos, 0)
+    assert.equal(vazio.canceladasQuantidade, 0)
+  })
+
+  teste("PDF do dia: arquivo válido, texto e paginação", () => {
+    const muitas: Comanda[] = Array.from({ length: 80 }, (_, i) => ({
+      ...criarComanda(
+        i === 0 ? "João Acentuação" : `Cliente ${i + 1}`,
+        new Date(2026, 11, 23, 8, i % 60),
+        `pdf-${i}`
+      ),
+      itens: [
+        {
+          id: `pi-${i}`,
+          produtoId: "seed-almoco",
+          nome: "Almoço",
+          precoCentavos: 1800,
+          quantidade: 1,
+        },
+      ],
+    }))
+    const cancelada = cancelarComanda(
+      [
+        {
+          ...criarComanda("Cancelada Silva", new Date(2026, 11, 23, 9, 0), "pdf-x"),
+          itens: [
+            {
+              id: "pi-x",
+              produtoId: "seed-almoco",
+              nome: "Almoço",
+              precoCentavos: 1800,
+              quantidade: 1,
+            },
+          ],
+        },
+      ],
+      "pdf-x",
+      new Date(2026, 11, 23, 9, 5)
+    )
+    const relatorio = relatorioComandasDoDia(
+      [...muitas, ...cancelada],
+      "2026-12-23"
+    )
+    const bytes = gerarPdfComandasDoDia(relatorio)
+    const texto = Buffer.from(bytes).toString("latin1")
+    assert.ok(texto.startsWith("%PDF-1.4"))
+    assert.ok(texto.trimEnd().endsWith("%%EOF"))
+    // Acentos em WinAnsi escapado octal: ã = \343, ç = \347.
+    assert.ok(texto.includes("Jo\\343o Acentua\\347\\343o"))
+    assert.ok(texto.includes("Aberta"))
+    assert.ok(texto.includes("Cancelada"))
+    assert.ok(texto.includes("Total das comandas v\\341lidas"))
+    assert.ok(texto.includes("Canceladas \\340 parte"))
+    const paginas = texto.match(/\/Type \/Page[^s]/g) ?? []
+    assert.ok(paginas.length >= 2, `esperava paginar, veio ${paginas.length}`)
+
+    const vazio = gerarPdfComandasDoDia(
+      relatorioComandasDoDia([], "2026-12-23")
+    )
+    assert.ok(
+      Buffer.from(vazio)
+        .toString("latin1")
+        .includes("Nenhuma comanda aberta neste dia.")
+    )
+  })
+
+  teste("cancelada persiste e não entra em caixa nem fiado", () => {
+    const aberta: Comanda = {
+      ...criarComanda("Pedro", new Date(2026, 11, 23, 10, 0), "cx1"),
+      itens: [
+        {
+          id: "ci1",
+          produtoId: "seed-almoco",
+          nome: "Almoço",
+          precoCentavos: 1800,
+          quantidade: 1,
+        },
+      ],
+    }
+    const [cancelada] = cancelarComanda(
+      [aberta],
+      "cx1",
+      new Date(2026, 11, 23, 10, 30)
+    )
+    assert.equal(cancelada.status, "cancelada")
+    assert.ok(cancelada.canceladaEm)
+    assert.equal(cancelada.fechadaEm, null)
+
+    const atual = obterEstado()
+    salvarEstado(
+      { ...atual.estado, comandas: [cancelada] },
+      atual.meta.revisao
+    )
+    fecharBanco()
+    const relido = obterEstado()
+    assert.deepEqual(relido.estado.comandas, [cancelada])
+
+    const resumo = resumirCaixa(relido.estado.comandas, new Date(2026, 11, 23))
+    assert.equal(resumo.recebidoCentavos, 0)
+    assert.equal(resumo.movimentos.length, 0)
+    assert.equal(resumo.quantidadeFechadas, 0)
+    assert.equal(resumo.abertasQuantidade, 0)
+  })
+
+  teste("backup v3 importa; cancelada inválida é recusada", () => {
+    const exemplo = estadoDeExemplo()
+    // Backup v3: comandas sem o campo canceladaEm.
+    const dadosV3 = JSON.parse(JSON.stringify(exemplo)) as Record<
+      string,
+      unknown
+    >
+    for (const comanda of dadosV3.comandas as Record<string, unknown>[]) {
+      delete comanda.canceladaEm
+    }
+    const validadoV3 = validarBackup({
+      formato: "numo-backup",
+      versao: 3,
+      exportadoEm: "2026-12-23T03:00:00.000Z",
+      dados: dadosV3,
+    })
+    assert.equal(validadoV3.ok, true)
+    if (validadoV3.ok) {
+      assert.deepEqual(validadoV3.estado.comandas, exemplo.comandas)
+    }
+
+    // Cancelada sem canceladaEm, e status desconhecido: recusados.
+    const semData = JSON.parse(JSON.stringify(exemplo))
+    semData.comandas[0].status = "cancelada"
+    semData.comandas[0].fechadaEm = null
+    semData.comandas[0].canceladaEm = null
+    assert.equal(
+      validarBackup({
+        formato: "numo-backup",
+        versao: 4,
+        exportadoEm: "2026-12-23T03:00:00.000Z",
+        dados: semData,
+      }).ok,
+      false
+    )
+    const statusRuim = JSON.parse(JSON.stringify(exemplo))
+    statusRuim.comandas[0].status = "excluida"
+    assert.equal(
+      validarBackup({
+        formato: "numo-backup",
+        versao: 4,
+        exportadoEm: "2026-12-23T03:00:00.000Z",
+        dados: statusRuim,
+      }).ok,
+      false
+    )
+  })
+
+  teste("migração de schema: banco v3 ganha cancelada sem perder dados", () => {
+    fecharBanco()
+    const caminho = join(pasta, "antigo-v3.db")
+    const antigo = new DatabaseSync(caminho)
+    antigo.exec(`
+      CREATE TABLE meta (chave TEXT PRIMARY KEY, valor TEXT NOT NULL);
+      CREATE TABLE produtos (
+        id TEXT PRIMARY KEY, nome TEXT NOT NULL,
+        preco_centavos INTEGER NOT NULL CHECK (preco_centavos > 0),
+        categoria TEXT NOT NULL,
+        ativo INTEGER NOT NULL CHECK (ativo IN (0, 1)),
+        ordem INTEGER NOT NULL
+      );
+      CREATE TABLE comandas (
+        id TEXT PRIMARY KEY, cliente TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('aberta', 'paga', 'fiado')),
+        itens_json TEXT NOT NULL, pagamentos_json TEXT NOT NULL,
+        entregue_dinheiro_centavos INTEGER,
+        troco_centavos INTEGER NOT NULL DEFAULT 0,
+        aberta_em TEXT NOT NULL, fechada_em TEXT, ordem INTEGER NOT NULL
+      );
+      CREATE TABLE pagamentos_fiado (
+        id TEXT PRIMARY KEY, cliente TEXT NOT NULL,
+        valor_centavos INTEGER NOT NULL CHECK (valor_centavos > 0),
+        pagamentos_json TEXT NOT NULL, entregue_dinheiro_centavos INTEGER,
+        troco_centavos INTEGER NOT NULL DEFAULT 0,
+        pago_em TEXT NOT NULL, ordem INTEGER NOT NULL
+      );
+      CREATE TABLE fundos_caixa (
+        dia TEXT PRIMARY KEY,
+        valor_centavos INTEGER NOT NULL CHECK (valor_centavos >= 0),
+        lancado_em TEXT NOT NULL, corrigido_em TEXT
+      );
+      CREATE TABLE ajustes_especie (
+        id TEXT PRIMARY KEY,
+        tipo TEXT NOT NULL CHECK (tipo IN ('adicionar', 'retirar')),
+        valor_centavos INTEGER NOT NULL CHECK (
+          (tipo = 'adicionar' AND valor_centavos > 0) OR
+          (tipo = 'retirar' AND valor_centavos < 0)
+        ),
+        motivo TEXT NOT NULL, criado_em TEXT NOT NULL, ordem INTEGER NOT NULL
+      );
+      CREATE TABLE lancamentos_caixa (
+        id TEXT PRIMARY KEY,
+        tipo TEXT NOT NULL CHECK (tipo IN ('retirada', 'despesa')),
+        valor_centavos INTEGER NOT NULL CHECK (valor_centavos > 0),
+        forma TEXT NOT NULL CHECK (forma IN ('pix', 'cartao', 'dinheiro')),
+        motivo TEXT NOT NULL, criado_em TEXT NOT NULL, ordem INTEGER NOT NULL
+      );
+      INSERT INTO meta VALUES
+        ('versao_schema', '3'),
+        ('criado_em', '2026-12-23T03:00:00.000Z'),
+        ('inicializado_em', '2026-12-23T03:00:00.000Z'),
+        ('origem', 'migracao'),
+        ('revisao', '7');
+      INSERT INTO produtos VALUES ('p1', 'Almoço', 2000, 'Refeição', 1, 0);
+      INSERT INTO comandas VALUES
+        ('c1', 'Maria', 'aberta', '[]', '[]', NULL, 0,
+         '2026-12-23T14:00:00.000Z', NULL, 0);
+    `)
+    antigo.close()
+
+    process.env.NUMO_DB_PATH = caminho
+    const migrado = obterEstado()
+    assert.equal(migrado.meta.versaoSchema, 4)
+    assert.equal(migrado.meta.revisao, 7)
+    assert.equal(migrado.estado.comandas.length, 1)
+    assert.equal(migrado.estado.comandas[0].cliente, "Maria")
+    assert.equal(migrado.estado.comandas[0].canceladaEm, null)
+
+    // Cancelar já funciona no banco migrado e persiste ao reabrir.
+    salvarEstado(
+      {
+        ...migrado.estado,
+        comandas: cancelarComanda(
+          migrado.estado.comandas,
+          "c1",
+          new Date("2026-12-23T15:00:00.000Z")
+        ),
+      },
+      7
+    )
+    fecharBanco()
+    const relido = obterEstado()
+    assert.equal(relido.meta.versaoSchema, 4)
+    assert.equal(relido.estado.comandas[0].status, "cancelada")
+    assert.equal(
+      relido.estado.comandas[0].canceladaEm,
+      "2026-12-23T15:00:00.000Z"
+    )
   })
 
   console.log(`\n${passaram} testes do banco passaram.`)
