@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "eslint",
     "start:local": "next start -H 127.0.0.1 -p 3000",
-    "teste:banco": "tsx testes/banco.ts"
+    "teste:banco": "tsx testes/banco.ts",
+    "teste:atalho": "node testes/verificar-build.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",
