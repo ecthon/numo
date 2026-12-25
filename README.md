@@ -21,6 +21,9 @@ Você precisa de internet só na instalação. Depois, funciona offline.
    instala as dependências, prepara o app (build) e abre o navegador
    em <http://localhost:3000>. Nas próximas, só sobe o servidor e
    abre o navegador — e se já estiver rodando, só abre o navegador.
+   Se o código tiver mudado desde a última abertura (por exemplo,
+   depois de um `git pull`), ele percebe e prepara a versão nova
+   sozinho antes de subir, avisando na janela.
 4. Para deixar à mão: clique com o botão direito em
    `iniciar-numo.bat` → **Enviar para → Área de trabalho (criar
    atalho)**. Renomeie o atalho para "Numo" se quiser.
@@ -58,10 +61,16 @@ Em **Configurações** (rodapé do menu):
 ## Atualizar sem perder dados
 
 1. Exporte um backup (por segurança).
-2. Atualize o código (`git pull` ou copie a pasta nova por cima,
+2. Feche a janela do servidor, se estiver aberta.
+3. Atualize o código (`git pull` ou copie a pasta nova por cima,
    **sem apagar a pasta `dados/`**).
-3. Apague a pasta `.next` se ela existir, para o `iniciar-numo.bat`
-   preparar a versão nova na próxima abertura.
+4. Abra pelo `iniciar-numo.bat`: ele detecta o código novo, prepara
+   a versão atualizada sozinho (instalando dependências novas, se
+   houver — isso pode pedir internet uma vez) e abre o navegador.
+
+Plano B, se algo der errado na preparação automática: apague a pasta
+`.next` e abra pelo atalho de novo; ele prepara do zero. Ou, na mão:
+`npm install`, `npm run build` e depois o atalho.
 
 ## Desenvolver
 
@@ -74,6 +83,7 @@ npm run build      # build de produção
 npm run start:local  # servidor só neste PC (127.0.0.1:3000); abra localhost:3000
 npm run lint
 npm run teste:banco  # testes do banco local com arquivo temporário
+npm run teste:atalho # testes da detecção de código novo do atalho
 ```
 
 Para testar sem tocar nos dados reais, aponte o banco para outro
