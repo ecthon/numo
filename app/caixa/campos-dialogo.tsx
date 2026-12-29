@@ -84,7 +84,7 @@ export function CampoMotivo({
             className={cn(
               "h-11 rounded-full px-4 text-sm",
               motivo === sugestao &&
-                "bg-primary text-primary-foreground hover:bg-primary/90"
+                "bg-lime-200 text-neutral-900 hover:bg-lime-200"
             )}
           >
             {sugestao}

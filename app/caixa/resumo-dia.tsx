@@ -28,10 +28,11 @@ export function ResumoDia({ resumo }: ResumoDiaProps) {
             icon={Cash01Icon}
             size={18}
             strokeWidth={1.8}
+            className="text-lime-700"
           />
           Recebido — total das entradas
         </span>
-        <span className="text-3xl font-semibold tracking-tight tabular-nums">
+        <span className="w-fit rounded-lg bg-lime-300 px-2 text-3xl font-semibold tracking-tight text-neutral-900 tabular-nums">
           {formatarPreco(resumo.recebidoCentavos)}
         </span>
         <span className="text-sm text-muted-foreground">

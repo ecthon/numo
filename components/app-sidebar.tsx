@@ -40,11 +40,13 @@ export function AppSidebar() {
     <Sidebar collapsible="icon">
       <SidebarHeader className="px-4 py-4">
         <div className="flex flex-col leading-tight group-data-[collapsible=icon]:hidden">
-          <span className="text-lg font-semibold tracking-tight">Numo</span>
+          <span className="text-lg font-semibold tracking-tight">
+            Numo<span className="text-lime-500">.</span>
+          </span>
           <span className="text-xs text-sidebar-foreground/60">Cantina</span>
         </div>
         <span className="hidden text-lg font-semibold group-data-[collapsible=icon]:block">
-          N
+          N<span className="text-lime-500">.</span>
         </span>
       </SidebarHeader>
       <SidebarContent>
@@ -62,7 +64,7 @@ export function AppSidebar() {
                     <SidebarMenuButton
                       isActive={ativo}
                       tooltip={item.titulo}
-                      className="h-11 text-[15px] [&_svg]:size-5"
+                      className="h-11 text-[15px] data-active:bg-lime-200 data-active:text-neutral-900 data-active:hover:bg-lime-200 [&_svg]:size-5"
                       render={
                         <Link
                           href={item.href}
@@ -86,7 +88,7 @@ export function AppSidebar() {
             <SidebarMenuButton
               isActive={pathname.startsWith("/configuracoes")}
               tooltip="Configurações"
-              className="h-11 text-[15px] [&_svg]:size-5"
+              className="h-11 text-[15px] data-active:bg-lime-200 data-active:text-neutral-900 data-active:hover:bg-lime-200 [&_svg]:size-5"
               render={
                 <Link
                   href="/configuracoes"

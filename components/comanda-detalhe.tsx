@@ -201,7 +201,7 @@ export function ComandaDetalhe({ id }: { id: string }) {
         </div>
         {!aberta &&
           (comanda.status === "paga" ? (
-            <Badge variant="secondary">
+            <Badge variant="secondary" className="bg-lime-200 text-neutral-900">
               Pago · {rotuloPagamentos(comanda.pagamentos)}
             </Badge>
           ) : comanda.status === "cancelada" ? (
@@ -250,7 +250,12 @@ export function ComandaDetalhe({ id }: { id: string }) {
                       type="button"
                       onClick={() => tocarProduto(produto)}
                       aria-label={`Adicionar ${produto.nome}, ${formatarPreco(produto.precoCentavos)}`}
-                      className="relative flex min-h-20 flex-col items-start justify-between gap-2 rounded-xl bg-muted/50 px-4 py-3 text-left transition-colors hover:bg-muted active:bg-muted"
+                      className={cn(
+                        "relative flex min-h-20 flex-col items-start justify-between gap-2 rounded-xl px-4 py-3 text-left transition-colors",
+                        naComanda > 0
+                          ? "bg-lime-100 hover:bg-lime-100 active:bg-lime-200"
+                          : "bg-muted/50 hover:bg-muted active:bg-muted"
+                      )}
                     >
                       <span className="text-[15px] leading-tight font-medium">
                         {produto.nome}
@@ -259,7 +264,7 @@ export function ComandaDetalhe({ id }: { id: string }) {
                         {formatarPreco(produto.precoCentavos)}
                       </span>
                       {naComanda > 0 && (
-                        <span className="absolute top-2 right-2 flex size-6 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground tabular-nums">
+                        <span className="absolute top-2 right-2 flex size-6 items-center justify-center rounded-full bg-lime-300 text-xs font-semibold text-neutral-900 tabular-nums">
                           {naComanda}
                         </span>
                       )}
@@ -361,7 +366,7 @@ export function ComandaDetalhe({ id }: { id: string }) {
           <div className="sticky bottom-4 mt-auto flex items-center gap-3 rounded-xl bg-background/95 p-3 shadow-sm ring-1 ring-border backdrop-blur">
             <div className="flex min-w-0 flex-1 flex-col px-1">
               <span className="text-xs text-muted-foreground">Total</span>
-              <span className="truncate text-xl font-semibold tabular-nums">
+              <span className="w-fit truncate rounded-lg bg-lime-300 px-2 text-xl font-semibold text-neutral-900 tabular-nums">
                 {formatarPreco(total)}
               </span>
             </div>
@@ -447,7 +452,7 @@ export function ComandaDetalhe({ id }: { id: string }) {
               className={cn(
                 "flex min-h-11 items-center justify-center rounded-xl px-4 py-3 text-[15px] font-medium transition-colors",
                 modoFechamento === "pagar"
-                  ? "bg-primary text-primary-foreground"
+                  ? "bg-lime-200 text-neutral-900"
                   : "bg-muted/50 hover:bg-muted"
               )}
             >
@@ -461,7 +466,7 @@ export function ComandaDetalhe({ id }: { id: string }) {
               className={cn(
                 "flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 py-3 text-[15px] font-medium transition-colors",
                 modoFechamento === "fiado"
-                  ? "bg-primary text-primary-foreground"
+                  ? "bg-lime-200 text-neutral-900"
                   : "bg-muted/50 hover:bg-muted"
               )}
             >

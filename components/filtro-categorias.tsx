@@ -34,7 +34,11 @@ export function FiltroCategorias({
           variant={filtro === categoria ? "default" : "secondary"}
           onClick={() => onMudar(categoria)}
           aria-pressed={filtro === categoria}
-          className="h-11 shrink-0 rounded-full px-4 text-[15px]"
+          className={
+            filtro === categoria
+              ? "h-11 shrink-0 rounded-full bg-lime-300 px-4 text-[15px] text-neutral-900 hover:bg-lime-300"
+              : "h-11 shrink-0 rounded-full px-4 text-[15px]"
+          }
         >
           {categoria}
         </Button>

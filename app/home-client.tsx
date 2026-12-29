@@ -269,7 +269,10 @@ export default function Home() {
               Fechadas hoje
             </h3>
             <p className="text-sm text-muted-foreground">
-              {formatarPreco(recebidoHoje)} recebidos
+              <span className="font-semibold text-lime-700">
+                {formatarPreco(recebidoHoje)}
+              </span>{" "}
+              recebidos
               {fiadoHoje > 0 && ` · ${formatarPreco(fiadoHoje)} no fiado`}
             </p>
           </div>
@@ -310,7 +313,16 @@ export default function Home() {
                     <span className="truncate text-[15px]">
                       {linha.cliente}
                     </span>
-                    <Badge variant={linha.seloVariante}>{linha.selo}</Badge>
+                    <Badge
+                      variant={linha.seloVariante}
+                      className={
+                        linha.seloVariante === "secondary"
+                          ? "bg-lime-200 text-neutral-900"
+                          : undefined
+                      }
+                    >
+                      {linha.selo}
+                    </Badge>
                     {linha.trocoCentavos > 0 && (
                       <span className="shrink-0 text-sm text-muted-foreground tabular-nums">
                         troco {formatarPreco(linha.trocoCentavos)}

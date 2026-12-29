@@ -166,7 +166,7 @@ export function SeletorPagamento({
               className={cn(
                 "flex min-h-16 flex-col items-start justify-between gap-2 rounded-xl px-3 py-3 text-left transition-colors",
                 ativa
-                  ? "bg-primary text-primary-foreground"
+                  ? "bg-lime-200 text-neutral-900"
                   : "bg-muted/50 hover:bg-muted"
               )}
             >
@@ -278,7 +278,7 @@ export function SeletorPagamento({
       )}
 
       {trocoCentavos > 0 && (
-        <p className="flex items-center justify-between rounded-xl bg-primary/10 px-4 py-3">
+        <p className="flex items-center justify-between rounded-xl bg-lime-100 px-4 py-3">
           <span className="text-[15px] font-medium">Troco</span>
           <span className="text-xl font-semibold tabular-nums">
             {formatarPreco(trocoCentavos)}
@@ -299,7 +299,7 @@ export function SeletorPagamento({
               icon={CheckmarkCircle01Icon}
               size={18}
               strokeWidth={1.8}
-              className="shrink-0"
+              className="shrink-0 text-lime-700"
             />
             Conta fechada: {formatarPreco(totalAplicado)}
             {linhas.length > 1 &&

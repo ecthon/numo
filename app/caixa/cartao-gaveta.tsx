@@ -24,12 +24,17 @@ export function CartaoGaveta({ resumo, deslocamento }: CartaoGavetaProps) {
       className="flex flex-col gap-1"
     >
       <span className="flex items-center gap-2 text-sm text-muted-foreground">
-        <HugeiconsIcon icon={BanknoteIcon} size={18} strokeWidth={1.8} />
+        <HugeiconsIcon
+          icon={BanknoteIcon}
+          size={18}
+          strokeWidth={1.8}
+          className="text-lime-700"
+        />
         {deslocamento === 0
           ? "Dinheiro na gaveta agora"
           : "Dinheiro na gaveta ao fim deste dia"}
       </span>
-      <span className="text-3xl font-semibold tracking-tight tabular-nums">
+      <span className="w-fit rounded-lg bg-lime-300 px-2 text-3xl font-semibold tracking-tight text-neutral-900 tabular-nums">
         {formatarPreco(resumo.dinheiroGavetaCentavos)}
       </span>
       <span className="text-sm text-muted-foreground">

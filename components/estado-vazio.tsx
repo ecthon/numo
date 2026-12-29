@@ -34,7 +34,7 @@ export function EstadoVazio({
         className
       )}
     >
-      <div className="flex size-14 items-center justify-center rounded-full bg-background text-muted-foreground">
+      <div className="flex size-14 items-center justify-center rounded-full bg-lime-100 text-lime-700">
         <HugeiconsIcon icon={icone} size={28} strokeWidth={1.6} />
       </div>
       <div className="flex flex-col gap-1">
