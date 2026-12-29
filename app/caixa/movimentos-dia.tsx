@@ -150,7 +150,7 @@ export function MovimentosDia({
                         ` · troco ${formatarPreco(movimento.pagamento.trocoCentavos)}`}
                     </span>
                   </div>
-                  <Badge variant="secondary">
+                  <Badge variant="secondary" className="bg-lime-200 text-neutral-900">
                     {rotuloPagamentos(movimento.pagamento.pagamentos)}
                   </Badge>
                   <span className="shrink-0 text-[15px] font-semibold tabular-nums">
@@ -181,7 +181,7 @@ export function MovimentosDia({
                     </span>
                   </div>
                   {movimento.comanda.status === "paga" ? (
-                    <Badge variant="secondary">
+                    <Badge variant="secondary" className="bg-lime-200 text-neutral-900">
                       {rotuloPagamentos(movimento.comanda.pagamentos)}
                     </Badge>
                   ) : (

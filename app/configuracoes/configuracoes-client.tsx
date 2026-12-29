@@ -118,7 +118,12 @@ export default function Configuracoes() {
         className="flex flex-col gap-3"
       >
         <span className="flex items-center gap-2 font-medium">
-          <HugeiconsIcon icon={DatabaseIcon} size={20} strokeWidth={1.8} />
+          <HugeiconsIcon
+            icon={DatabaseIcon}
+            size={20}
+            strokeWidth={1.8}
+            className="text-lime-700"
+          />
           Banco de dados local
         </span>
         {meta ? (

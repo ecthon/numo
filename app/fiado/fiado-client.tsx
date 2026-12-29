@@ -315,7 +315,7 @@ export default function Fiado() {
                               {formatarData(pagamento.pagoEm)} às{" "}
                               {formatarHorario(pagamento.pagoEm)}
                             </span>
-                            <Badge variant="secondary">
+                            <Badge variant="secondary" className="bg-lime-200 text-neutral-900">
                               {rotuloPagamentos(pagamento.pagamentos)}
                             </Badge>
                             {pagamento.trocoCentavos > 0 && (

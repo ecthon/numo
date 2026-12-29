@@ -278,7 +278,7 @@ export default function ProdutosPage() {
                     ? `Desativar ${produto.nome}`
                     : `Ativar ${produto.nome}`
                 }
-                className="shrink-0"
+                className="shrink-0 data-checked:bg-lime-500"
               />
 
               <Button
