@@ -100,6 +100,7 @@ export default function Configuracoes() {
         `${estado.lancamentosCaixa.length} saídas do caixa`,
         `${estado.fundosCaixa.length} fundos de troco`,
         `${estado.ajustesEspecie.length} ajustes de espécie`,
+        `${estado.vendasAvulsas.length} vendas avulsas`,
       ].join(" · ")
     : null
 

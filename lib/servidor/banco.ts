@@ -16,6 +16,7 @@ import type { PagamentoFiado } from "../fiado"
 import type { FundoCaixa } from "../fundos-caixa"
 import type { LancamentoSaidaCaixa } from "../lancamentos-caixa"
 import type { Produto } from "../produtos"
+import type { VendaAvulsa } from "../vendas-avulsas"
 
 /**
  * Banco local do Numo (Fase 1 do modo local): SQLite embutido no Node
@@ -39,12 +40,13 @@ import type { Produto } from "../produtos"
  * v3: + ajustes_especie (adicionar/retirar notas e moedas da gaveta).
  * v4: comanda cancelada registrada (status 'cancelada' + cancelada_em),
  *     para o PDF das comandas do dia mostrar as canceladas à parte.
+ * v5: + vendas_avulsas (venda rápida sem comanda, cancelável).
  * A migração cria o que falta sem perder dados: tabelas novas com
  * IF NOT EXISTS e, na v4, reconstrução da tabela de comandas
  * copiando todas as linhas (o CHECK antigo não aceitava o status
  * novo e CHECK não se altera com ALTER TABLE).
  */
-export const VERSAO_SCHEMA = 4
+export const VERSAO_SCHEMA = 5
 
 export interface EstadoComMeta {
   estado: EstadoNumo
@@ -190,6 +192,16 @@ function abrirBanco(): DatabaseSync {
       ),
       motivo TEXT NOT NULL,
       criado_em TEXT NOT NULL,
+      ordem INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS vendas_avulsas (
+      id TEXT PRIMARY KEY,
+      itens_json TEXT NOT NULL,
+      pagamentos_json TEXT NOT NULL,
+      entregue_dinheiro_centavos INTEGER,
+      troco_centavos INTEGER NOT NULL DEFAULT 0,
+      criada_em TEXT NOT NULL,
+      cancelada_em TEXT,
       ordem INTEGER NOT NULL
     );
     CREATE TABLE IF NOT EXISTS lancamentos_caixa (
@@ -369,6 +381,30 @@ function lerEstado(db: DatabaseSync): EstadoNumo {
       criadoEm: String(linha.criado_em),
     })
   )
+  const vendasAvulsas = (
+    db
+      .prepare(
+        `SELECT id, itens_json, pagamentos_json,
+                entregue_dinheiro_centavos, troco_centavos, criada_em,
+                cancelada_em
+         FROM vendas_avulsas ORDER BY ordem`
+      )
+      .all() as unknown as Record<string, unknown>[]
+  ).map(
+    (linha): VendaAvulsa => ({
+      id: String(linha.id),
+      itens: JSON.parse(String(linha.itens_json)),
+      pagamentos: JSON.parse(String(linha.pagamentos_json)),
+      entregueDinheiroCentavos:
+        linha.entregue_dinheiro_centavos === null
+          ? null
+          : Number(linha.entregue_dinheiro_centavos),
+      trocoCentavos: Number(linha.troco_centavos),
+      criadaEm: String(linha.criada_em),
+      canceladaEm:
+        linha.cancelada_em === null ? null : String(linha.cancelada_em),
+    })
+  )
   return {
     produtos,
     comandas,
@@ -376,13 +412,14 @@ function lerEstado(db: DatabaseSync): EstadoNumo {
     lancamentosCaixa,
     fundosCaixa,
     ajustesEspecie,
+    vendasAvulsas,
   }
 }
 
 /** Substitui todas as coleções. Chamar dentro de uma transação. */
 function gravarEstado(db: DatabaseSync, estado: EstadoNumo) {
   db.exec(
-    "DELETE FROM produtos; DELETE FROM comandas; DELETE FROM pagamentos_fiado; DELETE FROM lancamentos_caixa; DELETE FROM fundos_caixa; DELETE FROM ajustes_especie;"
+    "DELETE FROM produtos; DELETE FROM comandas; DELETE FROM pagamentos_fiado; DELETE FROM lancamentos_caixa; DELETE FROM fundos_caixa; DELETE FROM ajustes_especie; DELETE FROM vendas_avulsas;"
   )
   const inserirProduto = db.prepare(
     "INSERT INTO produtos (id, nome, preco_centavos, categoria, ativo, ordem) VALUES (?, ?, ?, ?, ?, ?)"
@@ -473,6 +510,24 @@ function gravarEstado(db: DatabaseSync, estado: EstadoNumo) {
       ajuste.valorCentavos,
       ajuste.motivo,
       ajuste.criadoEm,
+      ordem
+    )
+  })
+  const inserirVenda = db.prepare(
+    `INSERT INTO vendas_avulsas (id, itens_json, pagamentos_json,
+       entregue_dinheiro_centavos, troco_centavos, criada_em,
+       cancelada_em, ordem)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+  )
+  estado.vendasAvulsas.forEach((venda, ordem) => {
+    inserirVenda.run(
+      venda.id,
+      JSON.stringify(venda.itens),
+      JSON.stringify(venda.pagamentos),
+      venda.entregueDinheiroCentavos,
+      venda.trocoCentavos,
+      venda.criadaEm,
+      venda.canceladaEm,
       ordem
     )
   })

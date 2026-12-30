@@ -31,6 +31,11 @@ import { gerarPdfComandasDoDia } from "../lib/pdf-comandas"
 import { PRODUTOS_INICIAIS } from "../lib/produtos"
 import { relatorioComandasDoDia } from "../lib/relatorio-comandas"
 import {
+  cancelarVendaAvulsa,
+  criarVendaAvulsa,
+  type VendaAvulsa,
+} from "../lib/vendas-avulsas"
+import {
   BancoJaInicializadoError,
   ConflitoRevisaoError,
   fecharBanco,
@@ -133,6 +138,7 @@ function estadoDeExemplo(): EstadoNumo {
         "a2"
       ),
     ],
+    vendasAvulsas: [],
     lancamentosCaixa: [
       criarLancamentoSaida(
         "retirada",
@@ -493,7 +499,7 @@ try {
 
     process.env.NUMO_DB_PATH = caminho
     const migrado = obterEstado()
-    assert.equal(migrado.meta.versaoSchema, 4)
+    assert.equal(migrado.meta.versaoSchema, 5)
     assert.equal(migrado.meta.revisao, 7)
     assert.equal(migrado.meta.origem, "migracao")
     assert.deepEqual(migrado.estado.produtos, [
@@ -519,15 +525,15 @@ try {
     )
     fecharBanco()
     const relido = obterEstado()
-    assert.equal(relido.meta.versaoSchema, 4)
+    assert.equal(relido.meta.versaoSchema, 5)
     assert.equal(relido.estado.fundosCaixa[0].valorCentavos, 5000)
     assert.equal(relido.estado.produtos.length, 1)
   })
 
-  teste("backup com fundos e ajustes exporta/importa; v1/v2 importam", () => {
+  teste("backup com fundos e ajustes exporta/importa; v1/v2/v4 importam", () => {
     const exemplo = estadoDeExemplo()
     const backup = montarBackup(exemplo)
-    assert.equal(backup.versao, 4)
+    assert.equal(backup.versao, 5)
     const validado = validarBackup(JSON.parse(JSON.stringify(backup)))
     assert.equal(validado.ok, true)
     if (validado.ok) assert.deepEqual(validado.estado, exemplo)
@@ -570,6 +576,23 @@ try {
       const importado = importarEstado(validadoV1.estado)
       assert.deepEqual(importado.estado.fundosCaixa, [])
       assert.deepEqual(importado.estado.ajustesEspecie, [])
+    }
+  })
+
+  teste("backup v4 (sem vendas avulsas) importa com vendas vazias", () => {
+    const exemplo = estadoDeExemplo()
+    const dadosV4 = { ...exemplo } as Record<string, unknown>
+    delete dadosV4.vendasAvulsas
+    const validadoV4 = validarBackup({
+      formato: "numo-backup",
+      versao: 4,
+      exportadoEm: "2026-12-29T03:00:00.000Z",
+      dados: dadosV4,
+    })
+    assert.equal(validadoV4.ok, true)
+    if (validadoV4.ok) {
+      assert.deepEqual(validadoV4.estado.vendasAvulsas, [])
+      assert.deepEqual(validadoV4.estado.comandas, exemplo.comandas)
     }
   })
 
@@ -782,7 +805,7 @@ try {
 
     process.env.NUMO_DB_PATH = caminho
     const migrado = obterEstado()
-    assert.equal(migrado.meta.versaoSchema, 4)
+    assert.equal(migrado.meta.versaoSchema, 5)
     assert.equal(migrado.meta.revisao, 9)
     assert.equal(migrado.estado.produtos.length, 1)
     assert.deepEqual(migrado.estado.fundosCaixa, [
@@ -808,7 +831,7 @@ try {
     )
     fecharBanco()
     const relido = obterEstado()
-    assert.equal(relido.meta.versaoSchema, 4)
+    assert.equal(relido.meta.versaoSchema, 5)
     assert.equal(relido.estado.ajustesEspecie[0].valorCentavos, 1500)
     assert.equal(relido.estado.fundosCaixa[0].valorCentavos, 8000)
   })
@@ -1081,7 +1104,7 @@ try {
 
     process.env.NUMO_DB_PATH = caminho
     const migrado = obterEstado()
-    assert.equal(migrado.meta.versaoSchema, 4)
+    assert.equal(migrado.meta.versaoSchema, 5)
     assert.equal(migrado.meta.revisao, 7)
     assert.equal(migrado.estado.comandas.length, 1)
     assert.equal(migrado.estado.comandas[0].cliente, "Maria")
@@ -1101,12 +1124,285 @@ try {
     )
     fecharBanco()
     const relido = obterEstado()
-    assert.equal(relido.meta.versaoSchema, 4)
+    assert.equal(relido.meta.versaoSchema, 5)
     assert.equal(relido.estado.comandas[0].status, "cancelada")
     assert.equal(
       relido.estado.comandas[0].canceladaEm,
       "2026-12-23T15:00:00.000Z"
     )
+  })
+
+  teste("venda avulsa: caixa, gaveta, ticket e cancelamento", () => {
+    const exemplo = estadoDeExemplo()
+    const dia = new Date("2026-12-22T15:30:00.000Z")
+    const chave = chaveDiaLocal(dia)
+    // 2 refrigerantes + 1 bombom = 1400; Pix 400 + dinheiro 1000,
+    // entregou 2000 em espécie, troco 1000 (nunca é receita).
+    const venda = criarVendaAvulsa(
+      [
+        {
+          id: "vi1",
+          produtoId: "seed-refrigerante",
+          nome: "Refrigerante",
+          precoCentavos: 600,
+          quantidade: 2,
+        },
+        {
+          id: "vi2",
+          produtoId: "seed-bombom",
+          nome: "Bombom",
+          precoCentavos: 200,
+          quantidade: 1,
+        },
+      ],
+      {
+        pagamentos: [
+          { forma: "pix", valorCentavos: 400 },
+          { forma: "dinheiro", valorCentavos: 1000 },
+        ],
+        entregueDinheiroCentavos: 2000,
+        trocoCentavos: 1000,
+      },
+      new Date("2026-12-22T19:30:00.000Z"),
+      "v1"
+    )
+    assert.equal(venda.trocoCentavos, 1000)
+    const fundos = lancarFundo(
+      [],
+      chave,
+      10000,
+      new Date("2026-12-22T11:00:00.000Z")
+    )
+    const resumir = (vendas: VendaAvulsa[]) =>
+      resumirCaixa(
+        exemplo.comandas,
+        dia,
+        exemplo.pagamentosFiado,
+        exemplo.lancamentosCaixa,
+        fundos,
+        exemplo.ajustesEspecie,
+        vendas
+      )
+    const semVenda = resumir([])
+    const comVenda = resumir([venda])
+    // Exemplo: recebido 3200 (comanda 2400 + fiado 800), gaveta
+    // 10000 + 2200 − 5000 + 1500. A venda soma 1400 no recebido,
+    // 400 no Pix e 1000 no dinheiro (troco fora), e 1000 na gaveta.
+    assert.equal(comVenda.recebidoCentavos, semVenda.recebidoCentavos + 1400)
+    assert.equal(comVenda.recebidoVendasAvulsasCentavos, 1400)
+    assert.equal(comVenda.quantidadeVendasAvulsas, 1)
+    assert.equal(
+      comVenda.porForma.pix.totalCentavos,
+      semVenda.porForma.pix.totalCentavos + 400
+    )
+    assert.equal(
+      comVenda.porForma.dinheiro.totalCentavos,
+      semVenda.porForma.dinheiro.totalCentavos + 1000
+    )
+    assert.equal(
+      comVenda.dinheiroGavetaCentavos,
+      semVenda.dinheiroGavetaCentavos + 1000
+    )
+    // Ticket: (2400 da comanda + 1400 da venda) / 2 vendas.
+    assert.equal(comVenda.ticketMedioCentavos, 1900)
+    // Não é comanda: fechadas e fiado gerado não mexem.
+    assert.equal(comVenda.quantidadeFechadas, semVenda.quantidadeFechadas)
+    assert.equal(comVenda.fiadoGeradoCentavos, semVenda.fiadoGeradoCentavos)
+    const movimento = comVenda.movimentos.find(
+      (m) => m.tipo === "venda-avulsa"
+    )
+    assert.ok(movimento && movimento.totalCentavos === 1400)
+
+    // Cancelar (mesmo no dia seguinte): sai de todos os totais e da
+    // gaveta, mas continua visível no dia em que foi lançada.
+    const [cancelada] = cancelarVendaAvulsa(
+      [venda],
+      "v1",
+      new Date("2026-12-23T12:00:00.000Z")
+    )
+    assert.ok(cancelada.canceladaEm)
+    const comCancelada = resumir([cancelada])
+    assert.equal(comCancelada.recebidoCentavos, semVenda.recebidoCentavos)
+    assert.equal(comCancelada.recebidoVendasAvulsasCentavos, 0)
+    assert.equal(comCancelada.quantidadeVendasAvulsas, 0)
+    assert.equal(comCancelada.quantidadeVendasAvulsasCanceladas, 1)
+    assert.equal(
+      comCancelada.dinheiroGavetaCentavos,
+      semVenda.dinheiroGavetaCentavos
+    )
+    assert.equal(comCancelada.ticketMedioCentavos, semVenda.ticketMedioCentavos)
+    assert.deepEqual(comCancelada.porForma, semVenda.porForma)
+    assert.ok(
+      comCancelada.movimentos.some((m) => m.tipo === "venda-avulsa")
+    )
+    // Cancelar de novo não muda nada.
+    assert.deepEqual(
+      cancelarVendaAvulsa([cancelada], "v1", new Date()),
+      [cancelada]
+    )
+  })
+
+  teste("venda avulsa: grava, relê, backup v5 e servidor recusa inválida", () => {
+    fecharBanco()
+    process.env.NUMO_DB_PATH = join(pasta, "vendas.db")
+    inicializarBanco({ ...ESTADO_VAZIO, produtos: PRODUTOS_INICIAIS }, "seed")
+    const venda = criarVendaAvulsa(
+      [
+        {
+          id: "vi1",
+          produtoId: "seed-agua",
+          nome: "Água",
+          precoCentavos: 300,
+          quantidade: 1,
+        },
+      ],
+      {
+        pagamentos: [{ forma: "dinheiro", valorCentavos: 300 }],
+        entregueDinheiroCentavos: 500,
+        trocoCentavos: 200,
+      },
+      new Date("2026-12-29T15:00:00.000Z"),
+      "v1"
+    )
+    const estado: EstadoNumo = {
+      ...ESTADO_VAZIO,
+      produtos: PRODUTOS_INICIAIS,
+      vendasAvulsas: [venda],
+    }
+    salvarEstado(estado, 1)
+    fecharBanco()
+    assert.deepEqual(obterEstado().estado.vendasAvulsas, [venda])
+
+    const backup = montarBackup(obterEstado().estado)
+    assert.equal(backup.versao, 5)
+    const validado = validarBackup(JSON.parse(JSON.stringify(backup)))
+    assert.equal(validado.ok, true)
+    if (validado.ok) assert.deepEqual(validado.estado.vendasAvulsas, [venda])
+
+    const revisao = obterEstado().meta.revisao
+    for (const vendasInvalidas of [
+      // Sem itens não é venda.
+      [{ ...venda, itens: [] }],
+      // Pagamento não fecha o total dos itens.
+      [{ ...venda, pagamentos: [{ forma: "pix", valorCentavos: 100 }] }],
+      // Data inválida e id duplicado.
+      [{ ...venda, criadaEm: "ontem" }],
+      [{ ...venda, canceladaEm: "ontem" }],
+      [venda, { ...venda }],
+    ]) {
+      assert.throws(() =>
+        salvarEstado({ ...estado, vendasAvulsas: vendasInvalidas }, revisao)
+      )
+    }
+    assert.deepEqual(obterEstado().estado.vendasAvulsas, [venda])
+  })
+
+  teste("migração de schema: banco v4 ganha vendas avulsas sem perder", () => {
+    fecharBanco()
+    const caminho = join(pasta, "schema-v4.db")
+    // Banco como o PR #16 deixou (schema v4, sem vendas_avulsas),
+    // inicializado e com dado real dentro.
+    const antigo = new DatabaseSync(caminho)
+    antigo.exec(`
+      CREATE TABLE meta (chave TEXT PRIMARY KEY, valor TEXT NOT NULL);
+      CREATE TABLE produtos (
+        id TEXT PRIMARY KEY, nome TEXT NOT NULL,
+        preco_centavos INTEGER NOT NULL CHECK (preco_centavos > 0),
+        categoria TEXT NOT NULL,
+        ativo INTEGER NOT NULL CHECK (ativo IN (0, 1)),
+        ordem INTEGER NOT NULL
+      );
+      CREATE TABLE comandas (
+        id TEXT PRIMARY KEY, cliente TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('aberta', 'paga', 'fiado', 'cancelada')),
+        itens_json TEXT NOT NULL, pagamentos_json TEXT NOT NULL,
+        entregue_dinheiro_centavos INTEGER,
+        troco_centavos INTEGER NOT NULL DEFAULT 0,
+        aberta_em TEXT NOT NULL, fechada_em TEXT, cancelada_em TEXT,
+        ordem INTEGER NOT NULL
+      );
+      CREATE TABLE pagamentos_fiado (
+        id TEXT PRIMARY KEY, cliente TEXT NOT NULL,
+        valor_centavos INTEGER NOT NULL CHECK (valor_centavos > 0),
+        pagamentos_json TEXT NOT NULL, entregue_dinheiro_centavos INTEGER,
+        troco_centavos INTEGER NOT NULL DEFAULT 0,
+        pago_em TEXT NOT NULL, ordem INTEGER NOT NULL
+      );
+      CREATE TABLE fundos_caixa (
+        dia TEXT PRIMARY KEY,
+        valor_centavos INTEGER NOT NULL CHECK (valor_centavos >= 0),
+        lancado_em TEXT NOT NULL, corrigido_em TEXT
+      );
+      CREATE TABLE ajustes_especie (
+        id TEXT PRIMARY KEY,
+        tipo TEXT NOT NULL CHECK (tipo IN ('adicionar', 'retirar')),
+        valor_centavos INTEGER NOT NULL CHECK (
+          (tipo = 'adicionar' AND valor_centavos > 0) OR
+          (tipo = 'retirar' AND valor_centavos < 0)
+        ),
+        motivo TEXT NOT NULL, criado_em TEXT NOT NULL, ordem INTEGER NOT NULL
+      );
+      CREATE TABLE lancamentos_caixa (
+        id TEXT PRIMARY KEY,
+        tipo TEXT NOT NULL CHECK (tipo IN ('retirada', 'despesa')),
+        valor_centavos INTEGER NOT NULL CHECK (valor_centavos > 0),
+        forma TEXT NOT NULL CHECK (forma IN ('pix', 'cartao', 'dinheiro')),
+        motivo TEXT NOT NULL, criado_em TEXT NOT NULL, ordem INTEGER NOT NULL
+      );
+      INSERT INTO meta VALUES
+        ('versao_schema', '4'),
+        ('criado_em', '2026-12-29T03:00:00.000Z'),
+        ('inicializado_em', '2026-12-29T03:00:00.000Z'),
+        ('origem', 'migracao'),
+        ('revisao', '11');
+      INSERT INTO produtos VALUES ('p1', 'Almoço', 2000, 'Refeição', 1, 0);
+      INSERT INTO comandas VALUES
+        ('c1', 'Maria', 'aberta', '[]', '[]', NULL, 0,
+         '2026-12-29T14:00:00.000Z', NULL, NULL, 0);
+    `)
+    antigo.close()
+
+    process.env.NUMO_DB_PATH = caminho
+    const migrado = obterEstado()
+    assert.equal(migrado.meta.versaoSchema, 5)
+    assert.equal(migrado.meta.revisao, 11)
+    assert.equal(migrado.estado.produtos.length, 1)
+    assert.equal(migrado.estado.comandas[0].cliente, "Maria")
+    assert.deepEqual(migrado.estado.vendasAvulsas, [])
+
+    // Venda avulsa já pode ser lançada no banco migrado; reabrir não
+    // muda nada (migração idempotente).
+    salvarEstado(
+      {
+        ...migrado.estado,
+        vendasAvulsas: [
+          criarVendaAvulsa(
+            [
+              {
+                id: "vi1",
+                produtoId: "p1",
+                nome: "Almoço",
+                precoCentavos: 2000,
+                quantidade: 1,
+              },
+            ],
+            {
+              pagamentos: [{ forma: "pix", valorCentavos: 2000 }],
+              entregueDinheiroCentavos: null,
+              trocoCentavos: 0,
+            },
+            new Date("2026-12-29T15:00:00.000Z"),
+            "v9"
+          ),
+        ],
+      },
+      11
+    )
+    fecharBanco()
+    const relido = obterEstado()
+    assert.equal(relido.meta.versaoSchema, 5)
+    assert.equal(relido.estado.vendasAvulsas.length, 1)
+    assert.equal(relido.estado.comandas.length, 1)
   })
 
   console.log(`\n${passaram} testes do banco passaram.`)

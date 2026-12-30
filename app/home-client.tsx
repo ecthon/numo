@@ -8,11 +8,13 @@ import {
   Add01Icon,
   ArrowRight01Icon,
   DownloadIcon,
+  FlashIcon,
   ReceiptTextIcon,
   Search01Icon,
 } from "@hugeicons/core-free-icons"
 
 import { CampoBusca } from "@/components/campo-busca"
+import { DialogoVendaRapida } from "@/components/venda-rapida"
 import { EstadoVazio } from "@/components/estado-vazio"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -43,7 +45,15 @@ import { chaveDiaLocal } from "@/lib/caixa"
 import { gerarPdfComandasDoDia } from "@/lib/pdf-comandas"
 import { relatorioComandasDoDia } from "@/lib/relatorio-comandas"
 import { atualizarEstado, useDados } from "@/lib/dados-cliente"
-import { COMANDAS_VAZIAS, PAGAMENTOS_FIADO_VAZIOS } from "@/lib/estado"
+import {
+  COMANDAS_VAZIAS,
+  PAGAMENTOS_FIADO_VAZIOS,
+  VENDAS_AVULSAS_VAZIAS,
+} from "@/lib/estado"
+import {
+  resumoItensVenda,
+  totalVendaAvulsa,
+} from "@/lib/vendas-avulsas"
 import { useMontado } from "@/hooks/use-montado"
 
 export default function Home() {
@@ -51,10 +61,12 @@ export default function Home() {
   const { estado } = useDados()
   const comandas = estado?.comandas ?? COMANDAS_VAZIAS
   const pagamentosFiado = estado?.pagamentosFiado ?? PAGAMENTOS_FIADO_VAZIOS
+  const vendasAvulsas = estado?.vendasAvulsas ?? VENDAS_AVULSAS_VAZIAS
 
   const [busca, setBusca] = React.useState("")
   const [diaPdf, setDiaPdf] = React.useState(() => chaveDiaLocal(new Date()))
   const [novaAberta, setNovaAberta] = React.useState(false)
+  const [vendaRapidaAberta, setVendaRapidaAberta] = React.useState(false)
   const [nome, setNome] = React.useState("")
   const [erroNome, setErroNome] = React.useState<string | null>(null)
 
@@ -83,11 +95,28 @@ export default function Home() {
         : [],
     [pagamentosFiado, montado]
   )
+  // Venda avulsa de hoje (cancelada não conta): o recebido da home
+  // bate com o do Caixa.
+  const vendasHoje = React.useMemo(
+    () =>
+      montado
+        ? vendasAvulsas
+            .filter(
+              (venda) =>
+                venda.canceladaEm === null &&
+                chaveDiaLocal(new Date(venda.criadaEm)) ===
+                  chaveDiaLocal(new Date())
+            )
+            .sort((a, b) => b.criadaEm.localeCompare(a.criadaEm))
+        : [],
+    [vendasAvulsas, montado]
+  )
   const recebidoHoje =
     fechadas
       .filter((c) => c.status === "paga")
       .reduce((soma, c) => soma + totalComanda(c), 0) +
-    pagamentosHoje.reduce((soma, p) => soma + p.valorCentavos, 0)
+    pagamentosHoje.reduce((soma, p) => soma + p.valorCentavos, 0) +
+    vendasHoje.reduce((soma, v) => soma + totalVendaAvulsa(v), 0)
   const fiadoHoje = fechadas
     .filter((c) => c.status === "fiado")
     .reduce((soma, c) => soma + totalComanda(c), 0)
@@ -155,17 +184,26 @@ export default function Home() {
               : `${abertas.length} ${abertas.length === 1 ? "comanda aberta" : "comandas abertas"} · ${formatarPreco(abertas.reduce((soma, c) => soma + totalComanda(c), 0))} em aberto`}
           </p>
         </div>
-        <Button
-          onClick={() => {
-            setNome("")
-            setErroNome(null)
-            setNovaAberta(true)
-          }}
-          className="h-11 px-5 text-[15px] [&_svg]:size-5"
-        >
-          <HugeiconsIcon icon={Add01Icon} strokeWidth={2} />
-          Nova comanda
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            onClick={() => setVendaRapidaAberta(true)}
+            className="h-11 bg-lime-300 px-5 text-[15px] text-neutral-900 hover:bg-lime-300 [&_svg]:size-5"
+          >
+            <HugeiconsIcon icon={FlashIcon} strokeWidth={1.8} />
+            Venda rápida
+          </Button>
+          <Button
+            onClick={() => {
+              setNome("")
+              setErroNome(null)
+              setNovaAberta(true)
+            }}
+            className="h-11 px-5 text-[15px] [&_svg]:size-5"
+          >
+            <HugeiconsIcon icon={Add01Icon} strokeWidth={2} />
+            Nova comanda
+          </Button>
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -207,13 +245,22 @@ export default function Home() {
           titulo="Nenhuma comanda aberta"
           texto="Quando um cliente pedir, abra a comanda dele pelo nome e vá tocando nos itens."
         >
-          <Button
-            onClick={() => setNovaAberta(true)}
-            className="h-11 px-5 text-[15px] [&_svg]:size-5"
-          >
-            <HugeiconsIcon icon={Add01Icon} strokeWidth={2} />
-            Nova comanda
-          </Button>
+          <div className="flex flex-wrap justify-center gap-2">
+            <Button
+              onClick={() => setVendaRapidaAberta(true)}
+              className="h-11 bg-lime-300 px-5 text-[15px] text-neutral-900 hover:bg-lime-300 [&_svg]:size-5"
+            >
+              <HugeiconsIcon icon={FlashIcon} strokeWidth={1.8} />
+              Venda rápida
+            </Button>
+            <Button
+              onClick={() => setNovaAberta(true)}
+              className="h-11 px-5 text-[15px] [&_svg]:size-5"
+            >
+              <HugeiconsIcon icon={Add01Icon} strokeWidth={2} />
+              Nova comanda
+            </Button>
+          </div>
         </EstadoVazio>
       ) : visiveis.length === 0 ? (
         <EstadoVazio
@@ -262,7 +309,9 @@ export default function Home() {
         </ul>
       )}
 
-      {(fechadas.length > 0 || pagamentosHoje.length > 0) && (
+      {(fechadas.length > 0 ||
+        pagamentosHoje.length > 0 ||
+        vendasHoje.length > 0) && (
         <section className="flex flex-col gap-2" aria-label="Fechadas hoje">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h3 className="text-sm font-medium text-muted-foreground">
@@ -292,6 +341,15 @@ export default function Home() {
                     ? ("secondary" as const)
                     : ("outline" as const),
                 totalCentavos: totalComanda(comanda),
+              })),
+              ...vendasHoje.map((venda) => ({
+                chave: venda.id,
+                em: venda.criadaEm,
+                cliente: `Venda avulsa · ${resumoItensVenda(venda)}`,
+                selo: rotuloPagamentos(venda.pagamentos),
+                trocoCentavos: venda.trocoCentavos,
+                seloVariante: "secondary" as const,
+                totalCentavos: totalVendaAvulsa(venda),
               })),
               ...pagamentosHoje.map((pagamento) => ({
                 chave: pagamento.id,
@@ -344,6 +402,11 @@ export default function Home() {
       <p className="text-xs text-muted-foreground">
         As comandas ficam salvas neste aparelho por enquanto.
       </p>
+
+      <DialogoVendaRapida
+        aberto={vendaRapidaAberta}
+        onAbertoChange={setVendaRapidaAberta}
+      />
 
       <Dialog open={novaAberta} onOpenChange={setNovaAberta}>
         <DialogContent className="sm:max-w-md">

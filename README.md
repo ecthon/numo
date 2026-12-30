@@ -3,7 +3,10 @@
 Comandas, caixa, fiado e cadastro de produtos para a cantina — feito
 para rodar **neste computador, sem internet**: uma pessoa no caixa,
 comandas pelo nome do cliente, pagamento na saída (inclusive dividido,
-com troco) ou fiado para acertar depois.
+com troco) ou fiado para acertar depois. Quem compra e paga na hora,
+sem abrir comanda, entra pela **Venda rápida** na tela de Comandas:
+toca nos itens, escolhe o pagamento e cai direto no Caixa (dá pra
+cancelar depois nos movimentos do Caixa, se lançar errado).
 
 Os dados ficam num banco **SQLite local** (`dados/numo.db`), gravado
 pelo servidor que roda no próprio PC. Nada vai para a nuvem nesta

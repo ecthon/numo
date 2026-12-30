@@ -12,6 +12,7 @@ import {
   type PagamentoAplicado,
 } from "./pagamentos"
 import { CATEGORIAS, PRODUTOS_INICIAIS, type Produto } from "./produtos"
+import type { VendaAvulsa } from "./vendas-avulsas"
 
 /**
  * Estado completo do Numo — as coleções que vivem no banco SQLite
@@ -27,6 +28,7 @@ export interface EstadoNumo {
   lancamentosCaixa: LancamentoSaidaCaixa[]
   fundosCaixa: FundoCaixa[]
   ajustesEspecie: AjusteEspecie[]
+  vendasAvulsas: VendaAvulsa[]
 }
 
 /** Metadados do banco local que acompanham o estado (revisão, origem…). */
@@ -49,6 +51,7 @@ export const PAGAMENTOS_FIADO_VAZIOS: PagamentoFiado[] = []
 export const LANCAMENTOS_VAZIOS: LancamentoSaidaCaixa[] = []
 export const FUNDOS_VAZIOS: FundoCaixa[] = []
 export const AJUSTES_ESPECIE_VAZIOS: AjusteEspecie[] = []
+export const VENDAS_AVULSAS_VAZIAS: VendaAvulsa[] = []
 
 export const ESTADO_VAZIO: EstadoNumo = {
   produtos: [],
@@ -57,6 +60,7 @@ export const ESTADO_VAZIO: EstadoNumo = {
   lancamentosCaixa: [],
   fundosCaixa: [],
   ajustesEspecie: [],
+  vendasAvulsas: [],
 }
 
 /** Alguma coleção tem registro? (Estado totalmente vazio não migra.) */
@@ -67,7 +71,8 @@ export function temConteudo(estado: EstadoNumo): boolean {
     estado.pagamentosFiado.length > 0 ||
     estado.lancamentosCaixa.length > 0 ||
     estado.fundosCaixa.length > 0 ||
-    estado.ajustesEspecie.length > 0
+    estado.ajustesEspecie.length > 0 ||
+    estado.vendasAvulsas.length > 0
   )
 }
 
@@ -88,6 +93,7 @@ export function ehEstadoSomenteSeed(estado: EstadoNumo): boolean {
     estado.lancamentosCaixa.length > 0 ||
     estado.fundosCaixa.length > 0 ||
     estado.ajustesEspecie.length > 0 ||
+    estado.vendasAvulsas.length > 0 ||
     estado.produtos.length !== PRODUTOS_INICIAIS.length
   ) {
     return false
@@ -107,11 +113,12 @@ export function ehEstadoSomenteSeed(estado: EstadoNumo): boolean {
 export const FORMATO_BACKUP = "numo-backup"
 /**
  * Versão atual do backup. A v2 incluiu os fundos de troco, a v3 os
- * ajustes de espécie e a v4 as comandas canceladas registradas;
- * backups v1/v2/v3 continuam importáveis.
+ * ajustes de espécie, a v4 as comandas canceladas registradas e a
+ * v5 as vendas avulsas (venda rápida); backups v1–v4 continuam
+ * importáveis.
  */
-export const VERSAO_BACKUP = 4
-const VERSOES_BACKUP_SUPORTADAS = [1, 2, 3, VERSAO_BACKUP]
+export const VERSAO_BACKUP = 5
+const VERSOES_BACKUP_SUPORTADAS = [1, 2, 3, 4, VERSAO_BACKUP]
 
 export interface BackupNumo {
   formato: typeof FORMATO_BACKUP
@@ -420,6 +427,42 @@ function validarAjustesEspecie(valor: unknown): AjusteEspecie[] | null {
   return idsUnicos(ajustes) ? ajustes : null
 }
 
+function validarVendasAvulsas(valor: unknown): VendaAvulsa[] | null {
+  // Backup antigo (v1–v4) e estado sem a coleção: vendas vazias.
+  if (valor === undefined) return []
+  if (!Array.isArray(valor)) return null
+  const vendas: VendaAvulsa[] = []
+  for (const bruto of valor) {
+    if (!ehObjeto(bruto)) return null
+    const itens = validarItens(bruto.itens)
+    if (
+      !textoNaoVazio(bruto.id) ||
+      itens === null ||
+      itens.length === 0 ||
+      !dataValida(bruto.criadaEm) ||
+      (bruto.canceladaEm !== null &&
+        bruto.canceladaEm !== undefined &&
+        !dataValida(bruto.canceladaEm))
+    ) {
+      return null
+    }
+    const total = itens.reduce(
+      (soma, item) => soma + item.precoCentavos * item.quantidade,
+      0
+    )
+    const recebido = validarPagamentos(bruto, total)
+    if (!recebido) return null
+    vendas.push({
+      id: bruto.id,
+      itens,
+      ...recebido,
+      criadaEm: bruto.criadaEm,
+      canceladaEm: (bruto.canceladaEm as string | null | undefined) ?? null,
+    })
+  }
+  return idsUnicos(vendas) ? vendas : null
+}
+
 /**
  * Validação estrita do estado completo. Diferente da leitura antiga do
  * localStorage (que descartava registro inválido em silêncio), aqui
@@ -454,6 +497,10 @@ export function validarEstado(valor: unknown): ResultadoValidacao {
   if (ajustesEspecie === null) {
     return { ok: false, erro: "A lista de ajustes de espécie está inválida." }
   }
+  const vendasAvulsas = validarVendasAvulsas(valor.vendasAvulsas)
+  if (vendasAvulsas === null) {
+    return { ok: false, erro: "A lista de vendas avulsas está inválida." }
+  }
   return {
     ok: true,
     estado: {
@@ -463,6 +510,7 @@ export function validarEstado(valor: unknown): ResultadoValidacao {
       lancamentosCaixa,
       fundosCaixa,
       ajustesEspecie,
+      vendasAvulsas,
     },
   }
 }
@@ -501,6 +549,7 @@ export function estadoTemDados(estado: EstadoNumo): boolean {
     estado.pagamentosFiado.length > 0 ||
     estado.lancamentosCaixa.length > 0 ||
     estado.fundosCaixa.length > 0 ||
-    estado.ajustesEspecie.length > 0
+    estado.ajustesEspecie.length > 0 ||
+    estado.vendasAvulsas.length > 0
   )
 }

@@ -4,6 +4,7 @@ import type { FormaPagamento, PagamentoAplicado } from "./pagamentos"
 import type { PagamentoFiado } from "./fiado"
 import { fundoDoDia, type FundoCaixa } from "./fundos-caixa"
 import type { LancamentoSaidaCaixa } from "./lancamentos-caixa"
+import { totalVendaAvulsa, type VendaAvulsa } from "./vendas-avulsas"
 
 export interface TotalFormaPagamento {
   quantidade: number
@@ -11,9 +12,10 @@ export interface TotalFormaPagamento {
 }
 
 /**
- * Um movimento do caixa: comanda fechada no dia, pagamento de fiado
- * recebido no dia, saída lançada no dia (retirada/despesa) ou ajuste
- * manual de espécie. O pagamento de fiado entra no caixa do dia em
+ * Um movimento do caixa: comanda fechada no dia, venda avulsa
+ * (venda rápida, inclusive a cancelada, visível mas fora dos
+ * totais), pagamento de fiado recebido no dia, saída lançada no dia
+ * (retirada/despesa) ou ajuste manual de espécie. O pagamento de fiado entra no caixa do dia em
  * que o cliente acertou, não no dia em que a comanda fechou. A saída
  * não diminui o Recebido: a venda aconteceu, o dinheiro só saiu
  * depois. O ajuste de espécie só mexe no saldo da gaveta.
@@ -22,6 +24,12 @@ export type MovimentoCaixa =
   | {
       tipo: "comanda"
       comanda: Comanda
+      ocorridoEm: string
+      totalCentavos: number
+    }
+  | {
+      tipo: "venda-avulsa"
+      venda: VendaAvulsa
       ocorridoEm: string
       totalCentavos: number
     }
@@ -49,12 +57,14 @@ export interface ResumoCaixa {
   /** Movimentos do dia, do mais recente pro mais antigo. */
   movimentos: MovimentoCaixa[]
   /**
-   * Dinheiro que entrou no dia: comandas pagas mais pagamentos de
-   * fiado recebidos no dia.
+   * Dinheiro que entrou no dia: comandas pagas, vendas avulsas e
+   * pagamentos de fiado recebidos no dia.
    */
   recebidoCentavos: number
   /** Parte do recebido que veio de pagamentos de fiado. */
   recebidoFiadoCentavos: number
+  /** Parte do recebido que veio de vendas avulsas (venda rápida). */
+  recebidoVendasAvulsasCentavos: number
   porForma: Record<FormaPagamento, TotalFormaPagamento>
   /**
    * Soma das comandas fechadas em fiado no dia. Não é dinheiro que
@@ -105,10 +115,18 @@ export interface ResumoCaixa {
    */
   dinheiroGavetaCentavos: number
   quantidadePagas: number
+  /** Vendas avulsas válidas do dia (canceladas não contam). */
+  quantidadeVendasAvulsas: number
+  /** Vendas avulsas canceladas lançadas no dia, só para exibição. */
+  quantidadeVendasAvulsasCanceladas: number
   quantidadePagamentosFiado: number
   quantidadeFiado: number
   quantidadeFechadas: number
-  /** Média das comandas pagas, em centavos; null se nenhuma foi paga. */
+  /**
+   * Ticket médio das vendas do dia — comandas pagas + vendas
+   * avulsas, cada uma contando como uma venda; pagamento de fiado
+   * não entra. Null se não houve venda.
+   */
   ticketMedioCentavos: number | null
   /** Comandas ainda abertas agora (independe do dia selecionado). */
   abertasQuantidade: number
@@ -144,7 +162,8 @@ export function movimentosDoDia(
   dia: Date,
   pagamentosFiado: PagamentoFiado[] = [],
   lancamentosCaixa: LancamentoSaidaCaixa[] = [],
-  ajustesEspecie: AjusteEspecie[] = []
+  ajustesEspecie: AjusteEspecie[] = [],
+  vendasAvulsas: VendaAvulsa[] = []
 ): MovimentoCaixa[] {
   const chaveDia = chaveDiaLocal(dia)
   const movimentos: MovimentoCaixa[] = []
@@ -157,6 +176,18 @@ export function movimentosDoDia(
       comanda,
       ocorridoEm: comanda.fechadaEm as string,
       totalCentavos: totalComanda(comanda),
+    })
+  }
+  for (const venda of vendasAvulsas) {
+    // A venda (mesmo cancelada depois) mora no dia em que foi
+    // lançada: cancelar corrige aquele dia, sem criar movimento
+    // novo no dia do cancelamento.
+    if (!noDiaLocal(venda.criadaEm, chaveDia)) continue
+    movimentos.push({
+      tipo: "venda-avulsa",
+      venda,
+      ocorridoEm: venda.criadaEm,
+      totalCentavos: totalVendaAvulsa(venda),
     })
   }
   for (const pagamento of pagamentosFiado) {
@@ -224,7 +255,8 @@ function calcularSaldoGaveta(
   lancamentosCaixa: LancamentoSaidaCaixa[],
   fundosCaixa: FundoCaixa[],
   ajustesEspecie: AjusteEspecie[],
-  dia: Date
+  dia: Date,
+  vendasAvulsas: VendaAvulsa[] = []
 ): SaldoGaveta {
   const chaveDia = chaveDiaLocal(dia)
   // Fim do dia exibido (exclusivo): meia-noite local do dia seguinte.
@@ -258,6 +290,12 @@ function calcularSaldoGaveta(
   for (const pagamento of pagamentosFiado) {
     if (conta(pagamento.pagoEm)) entradas += dinheiroAplicado(pagamento.pagamentos)
   }
+  for (const venda of vendasAvulsas) {
+    // Cancelada não entra na gaveta; o troco já está líquido no
+    // valor aplicado em dinheiro.
+    if (venda.canceladaEm !== null) continue
+    if (conta(venda.criadaEm)) entradas += dinheiroAplicado(venda.pagamentos)
+  }
   let saidas = 0
   for (const lancamento of lancamentosCaixa) {
     if (lancamento.forma !== "dinheiro") continue
@@ -285,14 +323,16 @@ export function resumirCaixa(
   pagamentosFiado: PagamentoFiado[] = [],
   lancamentosCaixa: LancamentoSaidaCaixa[] = [],
   fundosCaixa: FundoCaixa[] = [],
-  ajustesEspecie: AjusteEspecie[] = []
+  ajustesEspecie: AjusteEspecie[] = [],
+  vendasAvulsas: VendaAvulsa[] = []
 ): ResumoCaixa {
   const movimentos = movimentosDoDia(
     comandas,
     dia,
     pagamentosFiado,
     lancamentosCaixa,
-    ajustesEspecie
+    ajustesEspecie,
+    vendasAvulsas
   )
   const porForma: Record<FormaPagamento, TotalFormaPagamento> = {
     pix: { quantidade: 0, totalCentavos: 0 },
@@ -302,9 +342,12 @@ export function resumirCaixa(
 
   let recebidoCentavos = 0
   let recebidoFiadoCentavos = 0
+  let recebidoVendasAvulsasCentavos = 0
   let recebidoComandasCentavos = 0
   let fiadoGeradoCentavos = 0
   let quantidadePagas = 0
+  let quantidadeVendasAvulsas = 0
+  let quantidadeVendasAvulsasCanceladas = 0
   let quantidadePagamentosFiado = 0
   let quantidadeFiado = 0
   let quantidadeFechadas = 0
@@ -325,6 +368,19 @@ export function resumirCaixa(
 
   for (const movimento of movimentos) {
     const total = movimento.totalCentavos
+    if (movimento.tipo === "venda-avulsa") {
+      if (movimento.venda.canceladaEm !== null) {
+        // Cancelada fica visível nos movimentos, fora de tudo:
+        // recebido, quebra por forma, ticket e gaveta.
+        quantidadeVendasAvulsasCanceladas += 1
+        continue
+      }
+      recebidoCentavos += total
+      recebidoVendasAvulsasCentavos += total
+      quantidadeVendasAvulsas += 1
+      somarPorForma(movimento.venda.pagamentos)
+      continue
+    }
     if (movimento.tipo === "pagamento-fiado") {
       // Dinheiro que entrou hoje, mesmo a comanda sendo de outro dia.
       // Só o aplicado por forma conta; troco não é receita.
@@ -378,13 +434,15 @@ export function resumirCaixa(
     lancamentosCaixa,
     fundosCaixa,
     ajustesEspecie,
-    dia
+    dia,
+    vendasAvulsas
   )
 
   return {
     movimentos,
     recebidoCentavos,
     recebidoFiadoCentavos,
+    recebidoVendasAvulsasCentavos,
     porForma,
     fiadoGeradoCentavos,
     saidasCentavos,
@@ -404,13 +462,19 @@ export function resumirCaixa(
     gavetaAjustesCentavos: gaveta.ajustesCentavos,
     dinheiroGavetaCentavos: gaveta.saldoCentavos,
     quantidadePagas,
+    quantidadeVendasAvulsas,
+    quantidadeVendasAvulsasCanceladas,
     quantidadePagamentosFiado,
     quantidadeFiado,
     quantidadeFechadas,
-    // Ticket médio é das comandas pagas; pagamento de fiado não entra.
+    // Ticket médio das vendas: comanda paga e venda avulsa contam
+    // uma venda cada; pagamento de fiado não entra.
     ticketMedioCentavos:
-      quantidadePagas > 0
-        ? Math.round(recebidoComandasCentavos / quantidadePagas)
+      quantidadePagas + quantidadeVendasAvulsas > 0
+        ? Math.round(
+            (recebidoComandasCentavos + recebidoVendasAvulsasCentavos) /
+              (quantidadePagas + quantidadeVendasAvulsas)
+          )
         : null,
     abertasQuantidade: abertas.length,
     abertasTotalCentavos: abertas.reduce(

@@ -17,6 +17,8 @@ interface ConfirmacaoExclusaoProps {
   descricao: string
   onCancelar: () => void
   onConfirmar: () => void
+  /** Texto do botão destrutivo; padrão "Excluir". */
+  rotuloConfirmar?: string
 }
 
 export function ConfirmacaoExclusao({
@@ -25,6 +27,7 @@ export function ConfirmacaoExclusao({
   descricao,
   onCancelar,
   onConfirmar,
+  rotuloConfirmar = "Excluir",
 }: ConfirmacaoExclusaoProps) {
   return (
     <AlertDialog
@@ -47,7 +50,7 @@ export function ConfirmacaoExclusao({
             onClick={onConfirmar}
             className="h-11 px-5 text-[15px]"
           >
-            Excluir
+            {rotuloConfirmar}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
