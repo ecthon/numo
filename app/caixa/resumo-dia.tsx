@@ -40,6 +40,8 @@ export function ResumoDia({ resumo }: ResumoDiaProps) {
           {resumo.quantidadePagas === 1
             ? "comanda paga"
             : "comandas pagas"}
+          {resumo.quantidadeVendasAvulsas > 0 &&
+            ` · ${resumo.quantidadeVendasAvulsas} ${resumo.quantidadeVendasAvulsas === 1 ? "venda avulsa" : "vendas avulsas"}`}
           {resumo.ticketMedioCentavos !== null &&
             ` · ticket médio de ${formatarPreco(resumo.ticketMedioCentavos)}`}
           {resumo.quantidadePagamentosFiado > 0 &&

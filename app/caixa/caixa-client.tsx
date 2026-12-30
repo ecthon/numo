@@ -23,7 +23,14 @@ import {
   FUNDOS_VAZIOS,
   LANCAMENTOS_VAZIOS,
   PAGAMENTOS_FIADO_VAZIOS,
+  VENDAS_AVULSAS_VAZIAS,
 } from "@/lib/estado"
+import {
+  cancelarVendaAvulsa,
+  resumoItensVenda,
+  totalVendaAvulsa,
+  type VendaAvulsa,
+} from "@/lib/vendas-avulsas"
 import { formatarPreco } from "@/lib/formatacao"
 
 import { AvisoComandasAbertas } from "./aviso-comandas-abertas"
@@ -46,6 +53,7 @@ export default function Caixa() {
   const lancamentos = estado?.lancamentosCaixa ?? LANCAMENTOS_VAZIOS
   const fundos = estado?.fundosCaixa ?? FUNDOS_VAZIOS
   const ajustes = estado?.ajustesEspecie ?? AJUSTES_ESPECIE_VAZIOS
+  const vendasAvulsas = estado?.vendasAvulsas ?? VENDAS_AVULSAS_VAZIAS
 
   const [saidaAberta, setSaidaAberta] = React.useState(false)
   const [saidaParaExcluir, setSaidaParaExcluir] =
@@ -54,6 +62,8 @@ export default function Caixa() {
   const [ajusteParaExcluir, setAjusteParaExcluir] =
     React.useState<AjusteEspecie | null>(null)
   const [fundoAberto, setFundoAberto] = React.useState(false)
+  const [vendaParaCancelar, setVendaParaCancelar] =
+    React.useState<VendaAvulsa | null>(null)
 
   // 0 = hoje, -1 = ontem… O dia em si só existe no aparelho (fuso local),
   // então o resumo nasce depois de montar, igual às "Fechadas hoje" da home.
@@ -69,10 +79,19 @@ export default function Caixa() {
             pagamentosFiado,
             lancamentos,
             fundos,
-            ajustes
+            ajustes,
+            vendasAvulsas
           )
         : null,
-    [comandas, dia, pagamentosFiado, lancamentos, fundos, ajustes]
+    [
+      comandas,
+      dia,
+      pagamentosFiado,
+      lancamentos,
+      fundos,
+      ajustes,
+      vendasAvulsas,
+    ]
   )
   const fundoAtual = dia ? fundoDoDia(fundos, chaveDiaLocal(dia)) : null
 
@@ -125,6 +144,14 @@ export default function Caixa() {
     setFundoAberto(false)
   }
 
+  function cancelarVenda() {
+    if (!vendaParaCancelar) return
+    atualizarEstado({
+      vendasAvulsas: cancelarVendaAvulsa(vendasAvulsas, vendaParaCancelar.id),
+    })
+    setVendaParaCancelar(null)
+  }
+
   function excluirSaida() {
     if (!saidaParaExcluir) return
     atualizarEstado({
@@ -174,6 +201,7 @@ export default function Caixa() {
             deslocamento={deslocamento}
             onExcluirSaida={setSaidaParaExcluir}
             onExcluirAjuste={setAjusteParaExcluir}
+            onCancelarVendaAvulsa={setVendaParaCancelar}
           />
         </>
       )}
@@ -222,6 +250,19 @@ export default function Caixa() {
         }
         onCancelar={() => setAjusteParaExcluir(null)}
         onConfirmar={excluirAjuste}
+      />
+
+      <ConfirmacaoExclusao
+        aberto={vendaParaCancelar !== null}
+        titulo="Cancelar esta venda avulsa?"
+        descricao={
+          vendaParaCancelar
+            ? `A venda de ${formatarPreco(totalVendaAvulsa(vendaParaCancelar))} (${resumoItensVenda(vendaParaCancelar)}) fica registrada como cancelada nos movimentos e sai do recebido, da quebra por forma, do ticket médio e da gaveta. Se foi só um engano de lançamento, cancele e faça a venda de novo.`
+            : ""
+        }
+        rotuloConfirmar="Cancelar venda"
+        onCancelar={() => setVendaParaCancelar(null)}
+        onConfirmar={cancelarVenda}
       />
 
       <p className="text-xs text-muted-foreground">

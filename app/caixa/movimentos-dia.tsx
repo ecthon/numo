@@ -2,7 +2,11 @@
 
 import Link from "next/link"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { Cash01Icon, Delete02Icon } from "@hugeicons/core-free-icons"
+import {
+  Cancel01Icon,
+  Cash01Icon,
+  Delete02Icon,
+} from "@hugeicons/core-free-icons"
 
 import { EstadoVazio } from "@/components/estado-vazio"
 import { Badge } from "@/components/ui/badge"
@@ -20,12 +24,17 @@ import {
   type LancamentoSaidaCaixa,
 } from "@/lib/lancamentos-caixa"
 import { ROTULOS_PAGAMENTO, rotuloPagamentos } from "@/lib/pagamentos"
+import {
+  resumoItensVenda,
+  type VendaAvulsa,
+} from "@/lib/vendas-avulsas"
 
 interface MovimentosDiaProps {
   resumo: ResumoCaixa
   deslocamento: number
   onExcluirSaida: (saida: LancamentoSaidaCaixa) => void
   onExcluirAjuste: (ajuste: AjusteEspecie) => void
+  onCancelarVendaAvulsa: (venda: VendaAvulsa) => void
 }
 
 export function MovimentosDia({
@@ -33,6 +42,7 @@ export function MovimentosDia({
   deslocamento,
   onExcluirSaida,
   onExcluirAjuste,
+  onCancelarVendaAvulsa,
 }: MovimentosDiaProps) {
   return (
     <section
@@ -43,12 +53,17 @@ export function MovimentosDia({
         <h3 className="text-sm font-medium text-muted-foreground">
           Movimentos do dia
         </h3>
-        {resumo.quantidadeFechadas > 0 && (
+        {(resumo.quantidadeFechadas > 0 ||
+          resumo.quantidadeVendasAvulsas > 0) && (
           <p className="text-sm text-muted-foreground">
-            {resumo.quantidadeFechadas}{" "}
-            {resumo.quantidadeFechadas === 1
-              ? "comanda fechada"
-              : "comandas fechadas"}
+            {[
+              resumo.quantidadeFechadas > 0 &&
+                `${resumo.quantidadeFechadas} ${resumo.quantidadeFechadas === 1 ? "comanda fechada" : "comandas fechadas"}`,
+              resumo.quantidadeVendasAvulsas > 0 &&
+                `${resumo.quantidadeVendasAvulsas} ${resumo.quantidadeVendasAvulsas === 1 ? "venda avulsa" : "vendas avulsas"}`,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           </p>
         )}
       </div>
@@ -59,8 +74,8 @@ export function MovimentosDia({
           titulo="Nenhum movimento neste dia"
           texto={
             deslocamento === 0
-              ? "Quando fechar uma comanda, receber um fiado, lançar uma saída ou movimentar espécie, aparece aqui."
-              : "Nenhuma comanda foi fechada, fiado recebido, saída ou ajuste de espécie lançado neste dia."
+              ? "Quando fechar uma comanda, fazer uma venda rápida, receber um fiado, lançar uma saída ou movimentar espécie, aparece aqui."
+              : "Nenhuma comanda foi fechada, venda avulsa feita, fiado recebido, saída ou ajuste de espécie lançado neste dia."
           }
         />
       ) : (
@@ -130,6 +145,61 @@ export function MovimentosDia({
                 >
                   <HugeiconsIcon icon={Delete02Icon} strokeWidth={1.8} />
                 </Button>
+              </li>
+            ) : movimento.tipo === "venda-avulsa" ? (
+              <li
+                key={movimento.venda.id}
+                className="flex min-h-16 items-center gap-3 rounded-xl bg-muted/50 px-4 py-3"
+              >
+                <span className="shrink-0 text-sm text-muted-foreground tabular-nums">
+                  {formatarHorario(movimento.ocorridoEm)}
+                </span>
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span
+                    className={
+                      movimento.venda.canceladaEm
+                        ? "truncate text-[15px] font-medium text-muted-foreground line-through"
+                        : "truncate text-[15px] font-medium"
+                    }
+                  >
+                    Venda avulsa
+                  </span>
+                  <span className="truncate text-sm text-muted-foreground">
+                    {resumoItensVenda(movimento.venda)}
+                    {movimento.venda.trocoCentavos > 0 &&
+                      ` · troco ${formatarPreco(movimento.venda.trocoCentavos)}`}
+                  </span>
+                </div>
+                {movimento.venda.canceladaEm ? (
+                  <Badge variant="outline">Cancelada</Badge>
+                ) : (
+                  <Badge
+                    variant="secondary"
+                    className="bg-lime-200 text-neutral-900"
+                  >
+                    {rotuloPagamentos(movimento.venda.pagamentos)}
+                  </Badge>
+                )}
+                <span
+                  className={
+                    movimento.venda.canceladaEm
+                      ? "shrink-0 text-[15px] font-semibold text-muted-foreground tabular-nums line-through"
+                      : "shrink-0 text-[15px] font-semibold tabular-nums"
+                  }
+                >
+                  {formatarPreco(movimento.totalCentavos)}
+                </span>
+                {!movimento.venda.canceladaEm && (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => onCancelarVendaAvulsa(movimento.venda)}
+                    aria-label={`Cancelar venda avulsa de ${formatarPreco(movimento.totalCentavos)}`}
+                    className="size-11 shrink-0 text-destructive hover:text-destructive [&_svg]:size-5"
+                  >
+                    <HugeiconsIcon icon={Cancel01Icon} strokeWidth={1.8} />
+                  </Button>
+                )}
               </li>
             ) : movimento.tipo === "pagamento-fiado" ? (
               <li key={movimento.pagamento.id}>

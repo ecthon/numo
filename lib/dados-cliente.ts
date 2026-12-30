@@ -144,10 +144,11 @@ function lerDadosAntigos(): EstadoNumo | null {
       comandas: interpretarComandas(brutoComandas),
       pagamentosFiado: interpretarPagamentosFiado(brutoFiado),
       lancamentosCaixa: interpretarLancamentosCaixa(brutoLancamentos),
-      // Fundo de troco e ajustes de espécie nunca existiram no
-      // navegador: nascem vazios.
+      // Fundo de troco, ajustes de espécie e vendas avulsas nunca
+      // existiram no navegador: nascem vazios.
       fundosCaixa: [],
       ajustesEspecie: [],
+      vendasAvulsas: [],
     }
   } catch {
     return null
